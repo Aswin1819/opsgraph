@@ -164,3 +164,26 @@ The API has no authentication (it's a single-analyst demo). Compose therefore pu
 only (the Postgres image's user is a superuser), the API image runs as a non-root user, `/api/ask` runs at most two
 questions at once (429 otherwise), and the Anthropic client has a 60 s timeout. A shared deployment would need auth
 on `/api/ask` and `/api/pipelines/run` first; that is listed as the first production gap.
+
+## D21. Design-plugin audit: keep the shared system, adopt its rules
+The UI was audited with the `ui-ux-pro-max` skills (UX rules, `design-system`, `ui-styling`).
+
+| Option | Pros | Cons | Score |
+|---|---|---|---|
+| Adopt the skill's generated look (glassmorphism, Fira Sans/Code, green accent) | its own "analytics dashboard" match | breaks the portfolio's shared system; blur hurts contrast in dense tables | 2/5 |
+| **Keep the shared system (slate, Inter, indigo, semantic colours) and apply the skill's rules** | consistent across projects; fixes real issues | the token file stays two layers (semantic + Tailwind mapping), not three | **5/5** |
+
+Applied from its rules:
+- **Tap tooltips:** help tooltips now also open on tap. Radix tooltips are hover/focus only.
+- **Target size:** the (i) target is now 24 px, the WCAG 2.2 minimum.
+- **Reduced motion:** there is now a global `prefers-reduced-motion` rule.
+- **Pointer cursor:** clickable elements get a pointer cursor.
+
+Already met:
+- AA contrast on every token pair.
+- Visible focus rings.
+- Bar charts sorted descending with direct value labels.
+- The line chart tells series apart by line style as well as colour, with a legend and an `aria-label`.
+- Tables scroll inside their card on mobile.
+
+The token validator's only hits are the two `theme-color` meta values in `layout.tsx`, which must be literal colours.

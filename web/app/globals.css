@@ -149,4 +149,21 @@
   kbd {
     @apply font-mono;
   }
+  /* Tailwind v4 resets buttons to the default cursor; clickable things should say so. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]) {
+    cursor: pointer;
+  }
+}
+
+/* Honour the OS "reduce motion" setting everywhere, not just where a class remembers to. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }

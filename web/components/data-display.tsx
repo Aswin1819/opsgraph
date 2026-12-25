@@ -5,7 +5,7 @@
 
 import { Info, Inbox } from "lucide-react";
 import Link from "next/link";
-import type { ReactNode } from "react";
+import { type ReactElement, type ReactNode, useState } from "react";
 import { Badge, type BadgeTone } from "@/components/ui/badge";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { cn } from "@/lib/utils";
@@ -58,41 +58,72 @@ export function SourceChip({ children, className }: { children: ReactNode; class
 
 // ---------------------------------------------------------------- help
 
-/** Small (i) button that explains a term in a tooltip (opens on hover and keyboard focus). */
-export function HelpTip({ label, children }: { label: string; children: ReactNode }) {
+/**
+ * Tooltip that also opens on tap: Radix tooltips open only on hover and focus, which touch screens never send.
+ * A tap toggles it and a tap outside closes it.
+ */
+function TapTooltip({
+  trigger,
+  children,
+  contentClassName,
+}: {
+  trigger: ReactElement;
+  children: ReactNode;
+  contentClassName?: string;
+}) {
+  const [open, setOpen] = useState(false);
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
-        <button
-          type="button"
-          aria-label={`What is ${label}?`}
-          className="inline-flex size-5 shrink-0 items-center justify-center rounded-full align-middle text-muted-foreground normal-case hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
-        >
-          <Info className="size-4" aria-hidden="true" />
-        </button>
+    <Tooltip open={open} onOpenChange={setOpen}>
+      <TooltipTrigger
+        asChild
+        onClick={(e) => {
+          e.preventDefault(); // stops Radix closing the tooltip on click
+          setOpen((o) => !o);
+        }}
+      >
+        {trigger}
       </TooltipTrigger>
-      <TooltipContent className="font-normal tracking-normal normal-case">
-        {children}
-      </TooltipContent>
+      <TooltipContent className={contentClassName}>{children}</TooltipContent>
     </Tooltip>
   );
 }
 
-/** Text with a dotted underline that reveals more detail on hover / focus. */
+/** Small (i) button that explains a term (hover, keyboard focus or tap). 24px target for WCAG 2.2. */
+export function HelpTip({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <TapTooltip
+      contentClassName="font-normal tracking-normal normal-case"
+      trigger={
+        <button
+          type="button"
+          aria-label={`What is ${label}?`}
+          className="inline-flex size-6 shrink-0 items-center justify-center rounded-full align-middle text-muted-foreground normal-case hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background focus-visible:outline-none"
+        >
+          <Info className="size-4" aria-hidden="true" />
+        </button>
+      }
+    >
+      {children}
+    </TapTooltip>
+  );
+}
+
+/** Text with a dotted underline that reveals more detail on hover, focus or tap. */
 export function Hint({ children, tip }: { children: ReactNode; tip: ReactNode }) {
   if (!tip) return <>{children}</>;
   return (
-    <Tooltip>
-      <TooltipTrigger asChild>
+    <TapTooltip
+      trigger={
         <span
           tabIndex={0}
           className="cursor-help rounded-sm underline decoration-muted-foreground decoration-dotted underline-offset-4 focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
         >
           {children}
         </span>
-      </TooltipTrigger>
-      <TooltipContent>{tip}</TooltipContent>
-    </Tooltip>
+      }
+    >
+      {tip}
+    </TapTooltip>
   );
 }
 

@@ -1,0 +1,10 @@
+# Keep the API build context small: the Dockerfile copies only backend/, evals/ and fixtures/.
+.pgdata
+.git
+**/.venv
+**/__pycache__
+**/.pytest_cache
+web
+docs
+*.log
+.env

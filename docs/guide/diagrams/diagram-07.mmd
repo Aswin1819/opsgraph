@@ -1,0 +1,14 @@
+flowchart TD
+  Q["question"] --> P["prompt: schema of 5 views<br/>+ rules + examples"]
+  P --> M["model (Claude, or offline baseline)"]
+  M --> R{"reply"}
+  R -- refuse --> X1["refused by model"]
+  R -- SQL --> G["guard (sqlglot AST)"]
+  G --> G1{"one statement?<br/>SELECT only?<br/>allowed views only?<br/>allowlisted functions only?"}
+  G1 -- no --> X2["refused by guard<br/>SQL still shown"]
+  G1 -- yes --> L["pin schema to analytics,<br/>clamp LIMIT to 201"]
+  L --> DB["run as opsgraph_reader<br/>read-only, 5 s timeout"]
+  DB -->|DB error| FIX{"first error?"}
+  FIX -- yes --> REP["send error back to model<br/>one repair attempt"] --> G
+  FIX -- no --> X3["refused by database"]
+  DB -->|rows| OUT["answer: SQL + table<br/>truncated flag if > 200 rows"]

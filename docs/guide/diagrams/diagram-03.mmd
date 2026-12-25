@@ -1,0 +1,61 @@
+erDiagram
+  SUPPLIER ||--o{ SOURCE_ENTITY : "is made of"
+  SOURCE_ENTITY ||--o{ AWARD : "receives"
+  SOURCE_ENTITY ||--o{ RISK_SIGNAL : "carries"
+  AGENCY ||--o{ AWARD : "awards"
+  LOCATION ||--o{ SOURCE_ENTITY : "located at"
+  LOCATION ||--o{ AWARD : "performed at"
+  SOURCE_ENTITY ||--o{ ER_DECISION : "compared in"
+  SUPPLIER {
+    int supplier_id PK
+    text canonical_name
+    text uei
+    text country_code
+    text_array sources
+  }
+  SOURCE_ENTITY {
+    int source_entity_id PK
+    text source
+    text source_key
+    text entity_kind
+    text name
+    text name_norm
+    text uei
+    int supplier_id FK
+    text match_method
+    float match_score
+  }
+  AWARD {
+    text award_key PK
+    int recipient_entity_id FK
+    int agency_id FK
+    numeric amount
+    date start_date
+    timestamptz last_modified
+  }
+  RISK_SIGNAL {
+    int risk_signal_id PK
+    int source_entity_id FK
+    text signal_type
+    text severity
+    bool is_active
+    text program
+  }
+  AGENCY {
+    int agency_id PK
+    text toptier_code
+    text name
+  }
+  LOCATION {
+    int location_id PK
+    text country_code
+    text state_code
+    text city
+  }
+  ER_DECISION {
+    int left_id FK
+    int right_id FK
+    float score
+    text method
+    bool is_match
+  }

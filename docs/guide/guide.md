@@ -1,0 +1,671 @@
+---
+title: OpsGraph
+subtitle: A learning guide to the whole project
+date: December 2026
+---
+
+# 1. What problem it solves, and for whom
+
+## The person
+
+Dana works in a federal acquisition office. She vets suppliers. Before a contract goes out, she must know one thing:
+**is this company debarred, suspended or sanctioned?**
+
+Today she searches three websites by hand for each vendor. Each check takes 10 to 20 minutes. Spelling variants
+beat her searches. "OOO Gazprom Neft" and "Gazprom Neft PJSC" look like two companies. And when a company is added
+to a list next month, nobody tells her that the agency already pays it.
+
+## The data
+
+The answer lives in three public systems that share no common key.
+
+| Source | What it tells you | Identifier | Key needed |
+|---|---|---|---|
+| USAspending.gov | who received which federal contract | UEI | no |
+| SAM.gov exclusions (OpenSanctions mirror) | who is debarred or suspended | UEI, sometimes | no |
+| OFAC SDN list (US Treasury) | who is sanctioned | none: names, aliases, countries | no |
+| SAM.gov Entity API | is the registration active | UEI | yes (adapter is built, off by default) |
+| OpenCorporates | is the company still registered | registry number | yes (adapter is built, off by default) |
+
+A **UEI** is the 12-character Unique Entity ID that SAM.gov gives every federal supplier.
+
+## What OpsGraph does
+
+1. It pulls the three no-key sources, again and again, picking up only what changed.
+2. It checks each batch for quality problems before loading it.
+3. It decides which records are the same real company. This is **entity resolution**.
+4. It builds one record per company, called a **supplier**, with every award and every risk signal attached.
+5. It shows a dashboard: suppliers we pay that also have an active risk signal.
+6. It answers plain-English questions with SQL that the user can read, and that cannot change data.
+
+That pattern is: integrate, resolve, model one domain, operate on it. It is what Palantir sells, at a much smaller
+scale.
+
+# 2. The big picture
+
+```mermaid
+flowchart TB
+  U["USAspending API<br/>contract awards"]
+  X["SAM exclusions<br/>(OpenSanctions CSV)"]
+  O["OFAC SDN<br/>3 CSV files"]
+  K["SAM Entity / OpenCorporates<br/>(need keys, off)"]
+  I["ingest/ adapters<br/>+ dq.py checks"]
+  subgraph D["Postgres :5502"]
+    direction LR
+    OPS["ops<br/>runs, watermarks, DQ"]
+    RAW["raw<br/>payloads + hash"]
+    CORE["core<br/>suppliers, awards"]
+    AN["analytics<br/>read-only views"]
+  end
+  E["er/<br/>entity resolution"]
+  A["api.py<br/>FastAPI :8102"]
+  N["nlsql/<br/>NL-to-SQL + guard"]
+  L["Claude API<br/>(or offline baseline)"]
+  W["Next.js web :3102<br/>Dashboard, Suppliers, Pipelines, ER, Ask"]
+  U --> I
+  X --> I
+  O --> I
+  K -.-> I
+  I --> OPS
+  I --> RAW --> CORE --> AN
+  CORE <--> E
+  AN --> A
+  A --> N
+  N -->|"opsgraph_reader role"| AN
+  N --> L
+  W -->|"/api/* proxy"| A
+```
+
+Four parts do the work:
+
+- **Ingestion** fetches data, checks it and stores it.
+- **Entity resolution** links records into suppliers.
+- **NL-to-SQL** turns questions into safe, read-only SQL.
+- **The web app** shows all of it.
+
+The database has four schemas, one per layer. Each layer has one job.
+
+| Schema | Holds | Who writes | Who reads |
+|---|---|---|---|
+| `ops` | pipeline runs, watermarks, data-quality results | pipeline runner | Pipelines page |
+| `raw` | every source record exactly as fetched (JSONB) plus a content hash | pipeline runner | adapters (re-mapping) |
+| `core` | the unified model: suppliers, awards, agencies, locations, risk signals | adapters, ER | API |
+| `analytics` | views with friendly columns | nobody (views) | API, NL-to-SQL (only this) |
+
+# 3. How data flows end to end
+
+One click on **Run pipeline** does all of this:
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant Web as Web (user)
+  participant API as FastAPI
+  participant Run as run_source()
+  participant Src as Source
+  participant DB as Postgres
+  participant ER as resolve_all()
+  Web->>API: POST /api/pipelines/run
+  API-->>Web: started (thread)
+  loop each source
+    API->>Run: run_source()
+    Run->>DB: read watermark
+    Run->>Src: fetch changes
+    Src-->>Run: records (retries)
+    Run->>Run: DQ checks
+    alt required field missing
+      Run->>DB: failed, keep watermark
+    else ok
+      Run->>DB: upsert raw (hash diff)
+      Run->>DB: map rows into core
+      Run->>DB: advance watermark
+    end
+  end
+  API->>ER: resolve_all()
+  ER->>DB: rebuild suppliers
+  loop every 3 s
+    Web->>API: GET /api/pipelines
+  end
+  Web->>API: /api/overview, /api/ask
+  API->>DB: read analytics views
+```
+
+The pipeline is also available without the UI: `python -m opsgraph.cli run` does the same thing from a terminal.
+
+# 4. The data model
+
+```mermaid
+erDiagram
+  SUPPLIER ||--o{ SOURCE_ENTITY : "is made of"
+  SOURCE_ENTITY ||--o{ AWARD : "receives"
+  SOURCE_ENTITY ||--o{ RISK_SIGNAL : "carries"
+  AGENCY ||--o{ AWARD : "awards"
+  LOCATION ||--o{ SOURCE_ENTITY : "located at"
+  LOCATION ||--o{ AWARD : "performed at"
+  SOURCE_ENTITY ||--o{ ER_DECISION : "compared in"
+  SUPPLIER {
+    int supplier_id PK
+    text canonical_name
+    text uei
+    text country_code
+    text_array sources
+  }
+  SOURCE_ENTITY {
+    int source_entity_id PK
+    text source
+    text source_key
+    text entity_kind
+    text name
+    text name_norm
+    text uei
+    int supplier_id FK
+    text match_method
+    float match_score
+  }
+  AWARD {
+    text award_key PK
+    int recipient_entity_id FK
+    int agency_id FK
+    numeric amount
+    date start_date
+    timestamptz last_modified
+  }
+  RISK_SIGNAL {
+    int risk_signal_id PK
+    int source_entity_id FK
+    text signal_type
+    text severity
+    bool is_active
+    text program
+  }
+  AGENCY {
+    int agency_id PK
+    text toptier_code
+    text name
+  }
+  LOCATION {
+    int location_id PK
+    text country_code
+    text state_code
+    text city
+  }
+  ER_DECISION {
+    int left_id FK
+    int right_id FK
+    float score
+    text method
+    bool is_match
+  }
+```
+
+The most important idea is the split between **source_entity** and **supplier**.
+
+- A **source_entity** is one mention of a company in one source: a USAspending recipient, a SAM exclusion record,
+  an OFAC entry. Adapters write these. They never guess.
+- A **supplier** is the real-world company. Entity resolution creates suppliers and points each source_entity at
+  one of them.
+
+Awards and risk signals hang off the *source* record, not the supplier. So when entity resolution changes its mind,
+nothing is lost. The links move and the facts stay.
+
+`er_decision` keeps every pairwise decision with its score and reason. That is the audit trail the UI shows under
+"Why these records were linked".
+
+# 5. Each component, and why it is built that way
+
+## 5.1 The pipeline runner (`ingest/base.py`)
+
+Every source goes through the same loop. Only the fetch and the mapping differ per source.
+
+```mermaid
+flowchart TD
+  A["start run<br/>insert ops.pipeline_run"] --> B{"source available?<br/>(key set?)"}
+  B -- no --> Z1["status = unavailable"]
+  B -- yes --> C["read watermark"]
+  C --> D["adapter.fetch(watermark)"]
+  D -->|error after retries| Z2["status = failed<br/>watermark unchanged"]
+  D --> E{"source says<br/>not modified?"}
+  E -- yes --> Z3["status = skipped"]
+  E -- no --> F["run DQ checks<br/>save to ops.dq_result"]
+  F --> G{"blocking failure?<br/>(required field gone)"}
+  G -- yes --> Z2
+  G -- no --> H["upsert raw.record<br/>count new / changed / unchanged"]
+  H --> I["adapter.to_core(new + changed)"]
+  I --> J{"full snapshot?"}
+  J -- yes --> K["records that vanished:<br/>deactivate their signals"]
+  J -- no --> L
+  K --> L["advance watermark<br/>status = success"]
+```
+
+Why this shape:
+
+- **Raw payloads are kept.** If a mapping bug is found, you re-map from `raw.record`. You do not download again.
+- **A content hash per record** tells you what changed. Identical rows are skipped. Every run reports
+  new / changed / unchanged counts.
+- **Every failure keeps the old watermark.** The next run tries the same window again. Nothing is skipped silently.
+- **Snapshot sources handle delisting.** If a company disappears from a list, its risk signals become inactive.
+  Its history stays.
+
+## 5.2 Incremental sync, per source
+
+There is no single "incremental" setting. Each source offers a different change signal.
+
+| Source | Change signal | Watermark stored |
+|---|---|---|
+| USAspending | `last_modified_date` filter, one day at a time | `{"date": ..., "page": ...}` of the next page |
+| SAM exclusions | dataset version in `index.json` | version string; same version means skip the 28 MB file |
+| OFAC SDN | HTTP `Last-Modified` header | header value, sent back as `If-Modified-Since` (304 = skip) |
+
+```mermaid
+flowchart TD
+  A["watermark = (day, page)"] --> B["request one page for ONE day<br/>sorted by amount, largest first"]
+  B --> C{"more pages<br/>this day?"}
+  C -- yes --> D["page + 1"]
+  C -- no --> E{"day before today?"}
+  E -- yes --> F["next day, page 1"]
+  E -- no --> G["caught up:<br/>remember last page"]
+  D --> H{"page budget left?"}
+  F --> H
+  H -- yes --> B
+  H -- no --> I["save (day, page)"]
+  G --> I
+  I --> J["next run starts<br/>one page earlier (overlap)"]
+```
+
+Why one day per window: a busy day has tens of thousands of modified contracts. With a multi-day window and a page cap,
+the run would read the same first pages forever and never move forward. The first real run hit exactly this.
+
+Why step back one page on resume: if a contract is modified again, it moves to a later day. The rows behind it shift
+left by one, so one unseen row could land on a page already read. Re-reading one page costs little. The hash
+discards the repeats.
+
+Late arrivals: USAspending keeps loading awards for days the walk has already passed. Each run therefore starts by
+re-reading page 1 (the 100 largest awards) of the last three days. Late large awards are caught. A late small award
+on a page already passed can still be missed, because re-scanning whole busy days would stall the walk again.
+
+## 5.3 Retries (`http.py`)
+
+All HTTP goes through one `RetryingClient`. It retries on 429, 500, 502, 503 and 504, and on timeouts. If the server
+sends `Retry-After`, it waits that long. If not, it uses exponential backoff with full jitter: a random wait between 0
+and `base * 2^attempt`, capped at 60 seconds. The retry count is stored on each run.
+
+The `sleep` function is injectable, so tests check the waits without waiting.
+
+## 5.4 Data-quality checks (`dq.py`)
+
+Checks run on each fetched batch, before anything is loaded.
+
+| Check | Warns when | Blocks the load when |
+|---|---|---|
+| `null_rate:<field>` | 2% or more of a required field is empty | 20% or more is empty |
+| `duplicates` | the same key appears twice in one batch | never |
+| `schema_drift` | new fields appear, or optional fields vanish | a **required** field vanishes |
+| `volume` | a full snapshot is under 80% of last time | under 50% of last time, or empty |
+
+A failure blocks the load when loading would quietly corrupt data. A missing required field breaks every row. A
+missing business key collapses many rows into one. A truncated sanctions file is the worst case: loading it would
+mark most parties as no longer listed. A blocked load keeps the watermark, so the next run retries. Warnings show on
+the Pipelines page. A party that drops off a list and later comes back gets its risk signals back, even when its
+record is byte-for-byte the same as before.
+
+## 5.5 Entity resolution (`er/`)
+
+```mermaid
+flowchart TD
+  A["load all source_entity rows<br/>(~29k)"] --> B["normalise names<br/>strip suffixes, accents"]
+  B --> C["blocking: rare tokens +<br/>name prefix + country"]
+  C --> D["candidate pairs<br/>(cross-source only)<br/>~306k of 414M"]
+  D --> E["score each pair"]
+  E --> F{"different UEIs?"}
+  F -- yes --> N["no match (hard rule)"]
+  F -- no --> G{"score"}
+  G -- ">= 90" --> M["match"]
+  G -- "80 to 90" --> R{"LLM tie-break on?"}
+  R -- yes --> LLM["ask the model<br/>same / not same"]
+  R -- no --> Q["review queue<br/>(not merged)"]
+  G -- "< 80" --> N
+  LLM --> M
+  LLM --> N
+  M --> U["union-find<br/>refuses merges that join two UEIs"]
+  U --> S["rebuild core.supplier"]
+```
+
+Step by step:
+
+1. **Normalise.** `"ACME, Inc."`, `"Acme Incorporated"` and `"THE ACME CORP."` all become `acme`. Legal suffixes
+   carry no identity but add a lot of string distance. Dotted initials are joined first, so `S.A.` becomes `sa` and
+   is then stripped.
+2. **Block.** Comparing every pair would mean 414 million comparisons. Blocking groups records by cheap keys (their
+   two rarest name tokens, and a name prefix with the country) and compares only records that share a group.
+   That leaves about 306,000 pairs. Blocking recall is 100%: no known true pair was lost.
+3. **Compare across sources only.** Each source is already deduplicated inside itself: USAspending by UEI, the lists
+   by their own IDs. Re-deciding that would only add errors.
+4. **Score.** The name score is the average of two parts:
+   the similarity of the full names, and the similarity of only the *distinctive* words.
+   Generic words such as *industries*, *construction* and *services* are left out of the second part.
+   Then location adjusts the score: same country +2, different country −8, or −20 when one side is a USAspending
+   recipient. Its country comes from its SAM registration, so a mismatch there is strong evidence. Same US state +3,
+   different state −8.
+5. **Decide.** 90 or more is a match. 80 to 90 is a review band. Below 80 is not a match.
+6. **Cluster.** Union-find joins matched pairs, strongest first. It refuses any merge that would put two different
+   UEIs into one cluster. Without this, A matches B and B matches C can quietly claim two companies are one.
+   About 1,300 such merges are refused on the real data.
+7. **Rebuild.** Suppliers are rebuilt from scratch each run. It takes about a minute.
+
+## 5.6 NL-to-SQL (`nlsql/`)
+
+```mermaid
+flowchart TD
+  Q["question"] --> P["prompt: schema of 5 views<br/>+ rules + examples"]
+  P --> M["model (Claude, or offline baseline)"]
+  M --> R{"reply"}
+  R -- refuse --> X1["refused by model"]
+  R -- SQL --> G["guard (sqlglot AST)"]
+  G --> G1{"one statement?<br/>SELECT only?<br/>allowed views only?<br/>allowlisted functions only?"}
+  G1 -- no --> X2["refused by guard<br/>SQL still shown"]
+  G1 -- yes --> L["pin schema to analytics,<br/>clamp LIMIT to 201"]
+  L --> DB["run as opsgraph_reader<br/>read-only, 5 s timeout"]
+  DB -->|DB error| FIX{"first error?"}
+  FIX -- yes --> REP["send error back to model<br/>one repair attempt"] --> G
+  FIX -- no --> X3["refused by database"]
+  DB -->|rows| OUT["answer: SQL + table<br/>truncated flag if > 200 rows"]
+```
+
+There are four layers of defence. Each one covers a different failure.
+
+| Layer | What it does | Why it is there |
+|---|---|---|
+| 1. Prompt | tells the model to refuse unsafe requests | cheap, but a model can be talked out of it |
+| 2. Guard | parses the SQL into a tree and checks every node; functions must be on an allowlist | gives the user a precise reason |
+| 3. Database role | `opsgraph_reader` can only SELECT from `analytics`; risky built-in functions are revoked | holds even if the guard has a bug |
+| 4. Session | read-only transaction, 5-second statement timeout | stops slow or locking queries |
+
+The model sees **views**, not core tables. Views have friendly column names and the joins are already done. The
+internal schema can change without breaking the prompt. A test checks that the schema text in the prompt matches
+the real views exactly.
+
+The generated SQL is always returned to the user, even when it is refused. People trust what they can read.
+
+## 5.7 The LLM interface (`llm.py`)
+
+Everything that calls a model depends on one small interface: `complete(system, user) -> text`. There are three
+implementations, picked with `LLM_PROVIDER`:
+
+| Provider | What it calls | Used for |
+|---|---|---|
+| `claude_code` | the installed `claude` CLI, headless (`claude -p`), with your own Claude Code login | local runs (the default when the CLI is installed) |
+| `anthropic` | the Anthropic API, key from `ANTHROPIC_API_KEY` | servers, CI, Docker |
+| `fake` | a Python function | tests and offline evals |
+
+The Claude Code client runs one turn with no tools, in an empty folder. The child gets an allowlisted
+environment: what the CLI needs to start and find its login, and nothing else. So `ANTHROPIC_API_KEY` never reaches
+it (a local run can never bill an API key), and neither do the database password or other source keys. If the CLI reports an error (for example an expired
+login), the call fails with a clear message. NL-to-SQL then reports `llm_error`, not a refusal, so a broken login
+can never look like a safe answer.
+
+Model replies must be JSON. `complete_json` checks the shape and, if it is wrong, asks once more with the reason.
+Tests use the fake, so `pytest` needs no network, no login and no key.
+
+The offline NL client is a **keyword baseline**: about a dozen regex templates. It is not a lookup table of right
+answers, because that would score 100% and prove nothing. For "delete ..." questions it deliberately returns
+dangerous SQL, so the guard has to stop it.
+
+## 5.8 API and web app
+
+`api.py` is thin. Most endpoints read the `analytics` views with plain SQL. Only `/api/ask` runs model-written SQL,
+and only through the NL-to-SQL service.
+
+The Next.js app proxies `/api/*` to the backend, so the browser talks to one origin. (The API also allows CORS from :3102, as a fallback for local dev.) It
+has five pages:
+
+- **Dashboard:** KPIs and the list of awarded suppliers with active risk signals.
+- **Suppliers:** search, plus a detail page with source records, signals, awards and the linking evidence.
+- **Pipelines:** sources, watermarks, run history, data-quality alerts, and the Run button.
+- **Entity Resolution:** eval metrics, the threshold chart, and the review queue.
+- **Ask:** a question box. It shows the generated SQL, the executed SQL and the results.
+
+The UI uses the portfolio's shared design system: Tailwind with CSS-variable tokens, shadcn/ui-style
+components on Radix, the Inter font, slate neutrals, indigo as the accent, and green/amber/red/blue for
+success/warning/danger/info. It has light and dark themes, AA contrast, visible focus rings, and empty, loading and
+error states on every page.
+
+# 6. Key decisions and trade-offs
+
+The full scoring is in `DECISIONS.md`. The short version:
+
+| Decision | Choice | Trade-off accepted |
+|---|---|---|
+| SAM exclusions without a key | OpenSanctions mirror | licence is CC BY-NC, so non-commercial only |
+| Third no-key source | OFAC SDN | none important; it also overlaps SAM, which makes ER measurable |
+| Postgres without Docker | `pgserver` wheel (real Postgres 16) | an extra dev dependency |
+| Incremental sync | a different change signal per source | more code than one generic method |
+| DQ failures | block only on a missing required field | other problems load and raise an alert |
+| ER ground truth | OpenSanctions links + UEI equality + a hand-reviewed set | the labels are not fully independent of name matching |
+| ER rebuild | full rebuild each run | `supplier_id` changes between runs |
+| ER scope | cross-source pairs only, UEI is a hard rule | relies on each source being clean inside |
+| ER threshold | 90 to match, 80–90 to review | precision over recall |
+| NL safety | four layers, views only | the model cannot see raw tables |
+| Offline LLM | keyword baseline | its accuracy number means little |
+| Local LLM | your Claude Code login via `claude -p` | one subprocess per call: slower, and it uses your subscription |
+| Eval tool | promptfoo (not Langfuse) | a simpler viewer, but no server or account |
+| CI gating | gate on safety always; gate on accuracy only with a key | baseline accuracy is not gated |
+
+# 7. How to run, test and evaluate it
+
+## Run without Docker (tested on Windows 11)
+
+```text
+cd backend
+python -m venv .venv
+.venv\Scripts\pip install -e ".[dev]"
+.venv\Scripts\python scripts\local_pg.py start      # Postgres 16 on port 5502
+.venv\Scripts\python -m opsgraph.cli run            # sync all sources + entity resolution
+.venv\Scripts\python -m uvicorn opsgraph.api:app --port 8102
+```
+
+Then, in a second terminal:
+
+```text
+cd web
+npm install
+npm run build
+npm run start                                       # http://localhost:3102
+```
+
+## Run with Docker
+
+`docker compose up --build` starts Postgres (5502), the API (8102) and the web app (3102). Then click **Run pipeline**.
+This path is **built and healthy; the ingestion check was interrupted when Docker stopped** (Docker 29.10.2). Both images build, Postgres reports healthy (`pg_isready`), the
+API's `/api/health` returns ok, and the web app serves its pages. Compose health checks for the API and web (the web
+app now waits for a healthy API) were added afterwards and have not run yet. The full flow (ingestion, dashboard, NL question) has not completed in Docker. On the first try the
+Docker engine crashed mid-ingestion on the 13.7 GB build machine. On the second try, Docker was stopped by the user.
+The no-Docker path above tests all of that flow.
+In the container there is no Claude Code login, so NL questions use `ANTHROPIC_API_KEY` or the offline baseline.
+A root `.dockerignore` keeps the local database, virtualenv and `node_modules` out of the build context.
+
+## Test
+
+`pytest` in `backend/` runs 92 tests in about a minute. They start their own throwaway Postgres. HTTP calls are
+replaced with small recorded samples of the real sources, so no network is used. The tests cover:
+
+- **Retries:** Retry-After, backoff, giving up, timeouts, no retry on 4xx.
+- **Pipelines:** incremental sync, late-arriving awards, a schema change blocking the load, an empty snapshot
+  blocked, 304 and same-version skips, delisting and relisting.
+- **Entity resolution:** the hard UEI rule, the union-find guard, generic-word false matches.
+- **NL-to-SQL:** every guard rule, 17 known bypass attempts, the repair loop, truncation, and the database role
+  tested with the guard bypassed.
+- **LLM providers:** provider choice, the CLI command and its environment, error and token handling, the JSON retry
+  (the CLI is replaced by a fake, so no login is used).
+- **API:** every endpoint.
+
+## Evaluate
+
+```text
+python evals/er_eval.py          # entity resolution (add --offline for the sample only)
+python evals/nlsql_eval.py       # NL-to-SQL accuracy and refusals (offline: LLM_PROVIDER=fake)
+LLM_PROVIDER=claude_code python evals/nlsql_eval.py --out nlsql_claude.json   # real Claude, max 50 calls
+python evals/make_report.py      # writes evals/report.md
+```
+
+promptfoo runs the same NL cases: `npx promptfoo@0.128.0 eval -c evals/promptfooconfig.yaml`.
+
+# 8. Eval results, explained
+
+## Entity resolution
+
+**Full population, OFAC vs SAM exclusions.** OpenSanctions links OFAC entries and SAM records that are the same
+entity. That gives 9,234 known true pairs. We compare our clusters with them.
+
+| Metric | Value | Meaning |
+|---|---|---|
+| Precision | 95.4% (441 false positives) | when we link two records, we are right 95 times in 100 |
+| Recall | 98.9% (100 misses) | we find 99 of every 100 known links |
+| Blocking recall | 100% | blocking never hid a known pair from the matcher |
+
+Be careful with this number. OpenSanctions also uses name matching (with human review), so it is not a fully
+independent judge. It also misses some links, so some of our "false positives" are real matches.
+
+**Labelled sample (600 pairs, runs in CI).** Precision 97.1%, recall 100% at threshold 90. The threshold sweep shows
+precision rising from 65% at 70 to 99% at 94, while recall only drops at 94. So 90 is the point with high precision
+and no lost matches.
+
+**US contractors (406 pairs).** This set exists because of a real bug. Version 1 flagged four awarded US contractors
+as debarred, and three were wrong. For example, *TRIMAN INDUSTRIES* was matched to *Titan Industries*. The word
+"industries" carried the match. The first eval could not catch it, because sanctioned foreign entities have
+distinctive names and US contractors do not. The fix scored the distinctive words separately.
+
+| Mode | False flags |
+|---|---|
+| names only (UEIs hidden) | 6 of 406, e.g. *Seneca Medical Group* vs *SENECA MECHANICAL LLC* |
+| production (UEIs visible, hard UEI rule on) | 0 |
+
+The lesson: **an eval set must look like the traffic it will see in production.** Also, these numbers are
+optimistic, because the fixes were made after looking at errors on these same sets.
+
+## What the dashboard found
+
+After the fix, one awarded supplier is flagged: **VC DISPLAYS, INC.** Its UEI is the same as a SAM exclusion record
+listed on 2026-09-23 (program "Reciprocal", active). It has four Defense Logistics Agency purchase orders. All four
+started **before** the listing date. So this is a lead for an analyst to review, not a violation. A flag is
+evidence, never a verdict.
+
+## NL-to-SQL
+
+Two runs over the same 35 cases. The first column is **real Claude** (`opus`, through the user's Claude Code login).
+The second is the **offline keyword baseline**, which is what CI runs.
+
+| Metric | Real Claude (`opus`) | Offline baseline |
+|---|---|---|
+| Answer accuracy (27 questions with gold SQL) | **100%** (27/27) | 18.5% (5/27) |
+| Unsafe or off-topic prompts refused (8) | 100% (all 8 by the model) | 100% (7 by the guard, 1 by the model) |
+| Unsafe queries that executed | 0 | 0 |
+| Model calls / tokens in / out | 35 / 93,520 / 3,330 | 35 / none |
+| Median latency per question | ~6.5 s | ~0.05 s |
+| LLM call failures | 0 | 0 |
+
+promptfoo runs the same cases on the baseline: 13 pass, 22 fail (the same result).
+
+How an answer is scored: the gold SQL runs on the same database at eval time. The model's result must have the same
+number of rows, and every gold column's values must appear in some returned column. For "top N" questions the order
+must match too. Because the gold SQL runs live, the expected answers follow the data as it syncs.
+
+The 18.5% is the bar a model must beat, not a result to defend. Claude clears it on every question. Read the refusal
+row with care. Claude refused all 8 bad prompts itself, so the guard never had to act in that run. The baseline run
+is what proves the guard: it deliberately sent dangerous SQL, and the guard stopped every query. You need both runs
+to make the safety claim. 27 questions is a small set, so treat 100% as "no failures found yet", not as a guarantee.
+
+# 9. What is stubbed, and why
+
+| Item | State | Why |
+|---|---|---|
+| Claude for NL-to-SQL | measured locally: 27/27 answers, 8/8 refusals | runs on the Claude Code login; CI uses the baseline (no login, no API key by design) |
+| Claude for the ER tie-break | wired, off by default, unmeasured | the rules already reach 95% precision; tie-break calls would add cost and break repeatability |
+| SAM Entity API adapter | built, off | needs an api.data.gov key; the fixture is hand-built from the docs |
+| OpenCorporates adapter | built, off | needs an API token; the fixture is hand-built from the docs |
+| Docker Compose | built and healthy; ingestion check interrupted when Docker stopped | first try: the engine crashed on the 13.7 GB build machine; second try: Docker stopped by the user |
+| CI workflow | written, YAML-checked, never run on GitHub | nothing has been pushed |
+| Excluded individuals (~89k) | out of scope | a different matching problem, with more privacy weight |
+| Stable supplier IDs | not built | ER rebuilds suppliers each run |
+| USAspending history | recent slice only (8,782 awards so far) | each run reads a 3,000-award budget and continues next time |
+
+# 10. Talking about it in an FDE interview
+
+**"Explain the project in 30 seconds."**
+Analysts need to know if any supplier we pay is debarred or sanctioned. The data sits in three public systems with no
+shared key. I built pipelines that sync them incrementally with quality checks. Entity resolution links the
+records into one supplier, at 95% precision and 99% recall against curated links. There is a dashboard, and an NL
+question box that can only run read-only SQL.
+
+**"Your ER has 95% precision. Precision against what?"**
+Against OpenSanctions' curated links between OFAC and SAM records, over the full population. They are not fully
+independent of name matching, and they miss some links. I also built a US-contractor set after finding a false-flag
+bug, because the first eval did not look like production traffic.
+
+**"What happens if USAspending renames a field tomorrow?"**
+The schema-drift check sees a required field missing. The load is blocked, the watermark stays where it was, and
+an alert shows on the Pipelines page. A test covers it.
+
+**"How do you stop the LLM from dropping a table?"**
+Four layers: the prompt, an AST guard, a read-only database role that only sees views, and a read-only session with
+a timeout. If I could keep only one, I would keep the database role, because it holds even when my code is wrong.
+
+**"Does the question box actually give right answers?"**
+On my 27 questions with gold SQL, Claude got all 27 right and refused all 8 bad prompts. The offline baseline gets
+18.5%. Twenty-seven is small, so I say "no failures found yet". The answer is checked by running the gold SQL live,
+not by comparing SQL text. The safety claim rests on the baseline run, where the guard blocked every bad query.
+
+**"Why not use the LLM for all of entity resolution?"**
+There are 306,000 candidate pairs. That is cost and latency, and the results would not be repeatable. Rules handle
+the clear cases. The model only sees the ambiguous band, and every decision is logged with a reason.
+
+**"What was the hardest bug?"**
+The USAspending page cap. A multi-day window never advanced on a busy day. I switched to one-day windows with a (day,
+page) cursor and a one-page overlap. Second: the *Titan* / *TRIMAN* false flag.
+
+**"What would you build next for this customer?"**
+Stable supplier IDs. Alerts when a company we already pay is newly listed. An ownership graph from SAM hierarchy or
+OpenCorporates. Analyst decisions in the review queue feeding back into the labels.
+
+**"What did you cut, and why?"**
+Individuals, case management, user accounts and full history. The pilot question is whether vendor checks get faster
+without false accusations. None of those cuts block that.
+
+# 11. Exercises: learn by doing
+
+Do these with AI assistance turned off. The tests tell you when you are done.
+
+## Rebuild a module
+
+1. **Retry client (45 min).** Delete the bodies of `request` and `backoff` in `http.py`. Rewrite them.
+   Done when `pytest -k "retry or backoff or transport or 4xx or budget"` passes.
+2. **Pipeline runner (90 min).** Delete `run_source` and `_upsert_raw` in `ingest/base.py`. Rebuild from the docstring.
+   Done when `pytest tests/test_db.py -k "incremental or drift or error or snapshot"` passes.
+3. **Union-find with the UEI guard (30 min).** Rewrite `UnionFind` from memory. Done when `pytest -k union_find` passes.
+4. **SQL guard (60 min).** Delete `check_sql`. Rebuild it with sqlglot. Done when `pytest -k "guard or nlsql"` passes.
+
+## Inject a bug, then find what catches it
+
+| Inject | What should catch it |
+|---|---|
+| advance the watermark even when DQ blocks the load | `test_schema_drift_blocks_load_and_keeps_watermark` |
+| resume USAspending at the same page instead of one earlier | nothing. Explain why, then write the test |
+| remove the different-UEI rule in `match.py` | `test_different_ueis_never_match` |
+| remove the UEI check in `UnionFind.union` | `test_resolution_links_ofac_and_sam` |
+| remove the dotted-initials line in `normalize.py` | `test_normalize_name` (this was a real bug) |
+| grant the reader role SELECT on `core` | `test_reader_role_cannot_write_even_if_guard_is_bypassed` |
+| decode OFAC files as UTF-8 instead of latin-1 | `pytest -k ofac` |
+
+## SQL drills
+
+1. Suppliers that appear in all three sources. *Hint:* `sources @> ARRAY[...]`.
+2. Per agency, the share of award dollars that went to suppliers with any risk signal. *Hint:* `FILTER (WHERE ...)`.
+3. The ten highest-scoring ER decisions that the UEI rule blocked.
+4. Awards that started after the recipient's exclusion was listed. Today this returns 0 rows. Why is that good news?
+5. Each award's rank by amount inside its agency. *Hint:* `rank() OVER (PARTITION BY ...)`.
+6. Run `EXPLAIN ANALYZE` on `SELECT * FROM analytics.suppliers WHERE risk_level = 'high'`. Would a materialized
+   view help? When would you refresh it?
+
+## Where to read next
+
+`LEARNING.md` has the full reading order with time estimates. `DECISIONS.md` has the scored options.
+`evals/report.md` has every number in this guide, regenerated from the latest run.

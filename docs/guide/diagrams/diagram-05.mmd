@@ -1,0 +1,13 @@
+flowchart TD
+  A["watermark = (day, page)"] --> B["request one page for ONE day<br/>sorted by amount, largest first"]
+  B --> C{"more pages<br/>this day?"}
+  C -- yes --> D["page + 1"]
+  C -- no --> E{"day before today?"}
+  E -- yes --> F["next day, page 1"]
+  E -- no --> G["caught up:<br/>remember last page"]
+  D --> H{"page budget left?"}
+  F --> H
+  H -- yes --> B
+  H -- no --> I["save (day, page)"]
+  G --> I
+  I --> J["next run starts<br/>one page earlier (overlap)"]

@@ -1,0 +1,31 @@
+sequenceDiagram
+  autonumber
+  participant Web as Web (user)
+  participant API as FastAPI
+  participant Run as run_source()
+  participant Src as Source
+  participant DB as Postgres
+  participant ER as resolve_all()
+  Web->>API: POST /api/pipelines/run
+  API-->>Web: started (thread)
+  loop each source
+    API->>Run: run_source()
+    Run->>DB: read watermark
+    Run->>Src: fetch changes
+    Src-->>Run: records (retries)
+    Run->>Run: DQ checks
+    alt required field missing
+      Run->>DB: failed, keep watermark
+    else ok
+      Run->>DB: upsert raw (hash diff)
+      Run->>DB: map rows into core
+      Run->>DB: advance watermark
+    end
+  end
+  API->>ER: resolve_all()
+  ER->>DB: rebuild suppliers
+  loop every 3 s
+    Web->>API: GET /api/pipelines
+  end
+  Web->>API: /api/overview, /api/ask
+  API->>DB: read analytics views

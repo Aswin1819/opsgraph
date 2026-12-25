@@ -1,0 +1,30 @@
+flowchart TB
+  U["USAspending API<br/>contract awards"]
+  X["SAM exclusions<br/>(OpenSanctions CSV)"]
+  O["OFAC SDN<br/>3 CSV files"]
+  K["SAM Entity / OpenCorporates<br/>(need keys, off)"]
+  I["ingest/ adapters<br/>+ dq.py checks"]
+  subgraph D["Postgres :5502"]
+    direction LR
+    OPS["ops<br/>runs, watermarks, DQ"]
+    RAW["raw<br/>payloads + hash"]
+    CORE["core<br/>suppliers, awards"]
+    AN["analytics<br/>read-only views"]
+  end
+  E["er/<br/>entity resolution"]
+  A["api.py<br/>FastAPI :8102"]
+  N["nlsql/<br/>NL-to-SQL + guard"]
+  L["Claude API<br/>(or offline baseline)"]
+  W["Next.js web :3102<br/>Dashboard, Suppliers, Pipelines, ER, Ask"]
+  U --> I
+  X --> I
+  O --> I
+  K -.-> I
+  I --> OPS
+  I --> RAW --> CORE --> AN
+  CORE <--> E
+  AN --> A
+  A --> N
+  N -->|"opsgraph_reader role"| AN
+  N --> L
+  W -->|"/api/* proxy"| A

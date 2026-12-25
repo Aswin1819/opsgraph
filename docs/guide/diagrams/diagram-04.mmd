@@ -1,0 +1,17 @@
+flowchart TD
+  A["start run<br/>insert ops.pipeline_run"] --> B{"source available?<br/>(key set?)"}
+  B -- no --> Z1["status = unavailable"]
+  B -- yes --> C["read watermark"]
+  C --> D["adapter.fetch(watermark)"]
+  D -->|error after retries| Z2["status = failed<br/>watermark unchanged"]
+  D --> E{"source says<br/>not modified?"}
+  E -- yes --> Z3["status = skipped"]
+  E -- no --> F["run DQ checks<br/>save to ops.dq_result"]
+  F --> G{"blocking failure?<br/>(required field gone)"}
+  G -- yes --> Z2
+  G -- no --> H["upsert raw.record<br/>count new / changed / unchanged"]
+  H --> I["adapter.to_core(new + changed)"]
+  I --> J{"full snapshot?"}
+  J -- yes --> K["records that vanished:<br/>deactivate their signals"]
+  J -- no --> L
+  K --> L["advance watermark<br/>status = success"]

@@ -1,0 +1,17 @@
+flowchart TD
+  A["load all source_entity rows<br/>(~29k)"] --> B["normalise names<br/>strip suffixes, accents"]
+  B --> C["blocking: rare tokens +<br/>name prefix + country"]
+  C --> D["candidate pairs<br/>(cross-source only)<br/>~306k of 414M"]
+  D --> E["score each pair"]
+  E --> F{"different UEIs?"}
+  F -- yes --> N["no match (hard rule)"]
+  F -- no --> G{"score"}
+  G -- ">= 90" --> M["match"]
+  G -- "80 to 90" --> R{"LLM tie-break on?"}
+  R -- yes --> LLM["ask the model<br/>same / not same"]
+  R -- no --> Q["review queue<br/>(not merged)"]
+  G -- "< 80" --> N
+  LLM --> M
+  LLM --> N
+  M --> U["union-find<br/>refuses merges that join two UEIs"]
+  U --> S["rebuild core.supplier"]

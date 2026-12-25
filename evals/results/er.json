@@ -1,0 +1,635 @@
+{
+  "sample": {
+    "n_pairs": 600,
+    "n_positive": 300,
+    "threshold": 90.0,
+    "review_floor": 80.0,
+    "rules_only": {
+      "precision": 0.9709,
+      "recall": 1.0,
+      "f1": 0.9852,
+      "tp": 300,
+      "fp": 9,
+      "fn": 0
+    },
+    "sweep": [
+      {
+        "threshold": 70,
+        "precision": 0.655,
+        "recall": 1.0,
+        "f1": 0.7916,
+        "tp": 300,
+        "fp": 158,
+        "fn": 0
+      },
+      {
+        "threshold": 72,
+        "precision": 0.6928,
+        "recall": 1.0,
+        "f1": 0.8186,
+        "tp": 300,
+        "fp": 133,
+        "fn": 0
+      },
+      {
+        "threshold": 74,
+        "precision": 0.7463,
+        "recall": 1.0,
+        "f1": 0.8547,
+        "tp": 300,
+        "fp": 102,
+        "fn": 0
+      },
+      {
+        "threshold": 76,
+        "precision": 0.7833,
+        "recall": 1.0,
+        "f1": 0.8785,
+        "tp": 300,
+        "fp": 83,
+        "fn": 0
+      },
+      {
+        "threshold": 78,
+        "precision": 0.8427,
+        "recall": 1.0,
+        "f1": 0.9146,
+        "tp": 300,
+        "fp": 56,
+        "fn": 0
+      },
+      {
+        "threshold": 80,
+        "precision": 0.8671,
+        "recall": 1.0,
+        "f1": 0.9288,
+        "tp": 300,
+        "fp": 46,
+        "fn": 0
+      },
+      {
+        "threshold": 82,
+        "precision": 0.8929,
+        "recall": 1.0,
+        "f1": 0.9434,
+        "tp": 300,
+        "fp": 36,
+        "fn": 0
+      },
+      {
+        "threshold": 84,
+        "precision": 0.9202,
+        "recall": 1.0,
+        "f1": 0.9585,
+        "tp": 300,
+        "fp": 26,
+        "fn": 0
+      },
+      {
+        "threshold": 86,
+        "precision": 0.9346,
+        "recall": 1.0,
+        "f1": 0.9662,
+        "tp": 300,
+        "fp": 21,
+        "fn": 0
+      },
+      {
+        "threshold": 88,
+        "precision": 0.9554,
+        "recall": 1.0,
+        "f1": 0.9772,
+        "tp": 300,
+        "fp": 14,
+        "fn": 0
+      },
+      {
+        "threshold": 90,
+        "precision": 0.9709,
+        "recall": 1.0,
+        "f1": 0.9852,
+        "tp": 300,
+        "fp": 9,
+        "fn": 0
+      },
+      {
+        "threshold": 92,
+        "precision": 0.974,
+        "recall": 1.0,
+        "f1": 0.9868,
+        "tp": 300,
+        "fp": 8,
+        "fn": 0
+      },
+      {
+        "threshold": 94,
+        "precision": 0.9898,
+        "recall": 0.97,
+        "f1": 0.9798,
+        "tp": 291,
+        "fp": 3,
+        "fn": 9
+      },
+      {
+        "threshold": 96,
+        "precision": 0.9898,
+        "recall": 0.97,
+        "f1": 0.9798,
+        "tp": 291,
+        "fp": 3,
+        "fn": 9
+      },
+      {
+        "threshold": 98,
+        "precision": 0.9932,
+        "recall": 0.97,
+        "f1": 0.9815,
+        "tp": 291,
+        "fp": 2,
+        "fn": 9
+      },
+      {
+        "threshold": 100,
+        "precision": 0.9932,
+        "recall": 0.97,
+        "f1": 0.9815,
+        "tp": 291,
+        "fp": 2,
+        "fn": 9
+      }
+    ],
+    "errors_sample": [
+      {
+        "truth": false,
+        "score": 92.5,
+        "a": "JJO GENERAL TRADING GIDA SANAYI VE TICARET ANONIM SIRKETI",
+        "b": "ADOON GENERAL TRADING GIDA SANAYI VE TICARET ANONIM SIRKETI",
+        "a_country": "TR",
+        "b_country": "TR",
+        "reason": "name 90 ('jjo general trading gida sanayi ve ticaret anonim sirketi' ~ 'adoon general trading gida sanayi ve ticaret anonim sirketi'); same country +2"
+      },
+      {
+        "truth": false,
+        "score": 100.0,
+        "a": "IFIC",
+        "b": "IFIC HOLDING AG",
+        "a_country": null,
+        "b_country": "DE",
+        "reason": "name 100 ('ific' ~ 'ific')"
+      },
+      {
+        "truth": false,
+        "score": 100.0,
+        "a": "AUC",
+        "b": "UNITED SELF-DEFENSE FORCES OF COLOMBIA",
+        "a_country": "US",
+        "b_country": null,
+        "reason": "name 100 ('auc' ~ 'auc')"
+      },
+      {
+        "truth": false,
+        "score": 92.0,
+        "a": "AL-HARAMAIN FOUNDATION",
+        "b": "AL-HARAMAIN ISLAMIC FOUNDATION",
+        "a_country": "TZ",
+        "b_country": "BA",
+        "reason": "name 100 ('al haramain islamic foundation' ~ 'al haramain islamic foundation'); country TZ!=BA -8"
+      },
+      {
+        "truth": false,
+        "score": 92.1,
+        "a": "NAUCHNO PROIZVODSTVENNOE PREDPRIYATIE ITELMA",
+        "b": "NAUCHNO PROIZVODSTVENNOE PREDPRIYATIE BURENIE",
+        "a_country": "RU",
+        "b_country": "RU",
+        "reason": "name 90 ('nauchno proizvodstvennoe predpriyatie itelma' ~ 'nauchno proizvodstvennoe predpriyatie burenie'); same country +2"
+      },
+      {
+        "truth": false,
+        "score": 97.7,
+        "a": "OBSHCHESTVO S OGRANICHENNOI OTVETSTVENNOSTYU PSB AVIALIZING",
+        "b": "PSB LIZING OOO",
+        "a_country": "RU",
+        "b_country": "RU",
+        "reason": "name 96 ('obshchestvo s ogranichennoi otvetstvennostyu psb avializing' ~ 'obshchestvo s ogranichennoi otvetstsvennostyu psb lizing'); same country +2"
+      },
+      {
+        "truth": false,
+        "score": 92.0,
+        "a": "NEST WISE TRADING S.R.L.",
+        "b": "NEST WISE TRADING PTE. LTD.",
+        "a_country": "RO",
+        "b_country": "SG",
+        "reason": "name 100 ('nest wise trading' ~ 'nest wise trading'); country RO!=SG -8"
+      },
+      {
+        "truth": false,
+        "score": 90.9,
+        "a": "FO-MENEDZHMENT OOO",
+        "b": "LIMITED LIABILITY COMPANY IK-MENEDZHMENT",
+        "a_country": "RU",
+        "b_country": "RU",
+        "reason": "name 89 ('liability fo menedzhment' ~ 'liability ik menedzhment'); same country +2"
+      },
+      {
+        "truth": false,
+        "score": 92.0,
+        "a": "AL-HARAMAIN FOUNDATION",
+        "b": "AL-HARAMAIN ISLAMIC FOUNDATION",
+        "a_country": "TZ",
+        "b_country": "SA",
+        "reason": "name 100 ('al haramain islamic foundation' ~ 'al haramain islamic foundation'); country TZ!=SA -8"
+      }
+    ]
+  },
+  "us_awardees": {
+    "n_pairs": 406,
+    "n_positive": 1,
+    "threshold": 90.0,
+    "review_floor": 80.0,
+    "rules_only": {
+      "precision": 0.1429,
+      "recall": 1.0,
+      "f1": 0.25,
+      "tp": 1,
+      "fp": 6,
+      "fn": 0
+    },
+    "sweep": [
+      {
+        "threshold": 70,
+        "precision": 0.0057,
+        "recall": 1.0,
+        "f1": 0.0114,
+        "tp": 1,
+        "fp": 174,
+        "fn": 0
+      },
+      {
+        "threshold": 72,
+        "precision": 0.0059,
+        "recall": 1.0,
+        "f1": 0.0117,
+        "tp": 1,
+        "fp": 169,
+        "fn": 0
+      },
+      {
+        "threshold": 74,
+        "precision": 0.0059,
+        "recall": 1.0,
+        "f1": 0.0118,
+        "tp": 1,
+        "fp": 168,
+        "fn": 0
+      },
+      {
+        "threshold": 76,
+        "precision": 0.0061,
+        "recall": 1.0,
+        "f1": 0.0121,
+        "tp": 1,
+        "fp": 163,
+        "fn": 0
+      },
+      {
+        "threshold": 78,
+        "precision": 0.0063,
+        "recall": 1.0,
+        "f1": 0.0124,
+        "tp": 1,
+        "fp": 159,
+        "fn": 0
+      },
+      {
+        "threshold": 80,
+        "precision": 0.0089,
+        "recall": 1.0,
+        "f1": 0.0177,
+        "tp": 1,
+        "fp": 111,
+        "fn": 0
+      },
+      {
+        "threshold": 82,
+        "precision": 0.0143,
+        "recall": 1.0,
+        "f1": 0.0282,
+        "tp": 1,
+        "fp": 69,
+        "fn": 0
+      },
+      {
+        "threshold": 84,
+        "precision": 0.0233,
+        "recall": 1.0,
+        "f1": 0.0455,
+        "tp": 1,
+        "fp": 42,
+        "fn": 0
+      },
+      {
+        "threshold": 86,
+        "precision": 0.0357,
+        "recall": 1.0,
+        "f1": 0.069,
+        "tp": 1,
+        "fp": 27,
+        "fn": 0
+      },
+      {
+        "threshold": 88,
+        "precision": 0.0833,
+        "recall": 1.0,
+        "f1": 0.1538,
+        "tp": 1,
+        "fp": 11,
+        "fn": 0
+      },
+      {
+        "threshold": 90,
+        "precision": 0.1429,
+        "recall": 1.0,
+        "f1": 0.25,
+        "tp": 1,
+        "fp": 6,
+        "fn": 0
+      },
+      {
+        "threshold": 92,
+        "precision": 0.3333,
+        "recall": 1.0,
+        "f1": 0.5,
+        "tp": 1,
+        "fp": 2,
+        "fn": 0
+      },
+      {
+        "threshold": 94,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      {
+        "threshold": 96,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      {
+        "threshold": 98,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      {
+        "threshold": 100,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      }
+    ],
+    "errors_sample": [
+      {
+        "truth": false,
+        "score": 93.9,
+        "a": "Seneca Medical Group",
+        "b": "SENECA MECHANICAL LLC",
+        "a_country": "US",
+        "b_country": "US",
+        "reason": "name 92 ('seneca medical' ~ 'seneca mechanical'); same country +2"
+      },
+      {
+        "truth": false,
+        "score": 92.0,
+        "a": "Integrated Medical Networks",
+        "b": "INTEGRATED MEDICAL SOLUTIONS, LLC",
+        "a_country": "US",
+        "b_country": "US",
+        "reason": "name 90 ('integrated medical networks' ~ 'integrated medical solutions'); same country +2"
+      },
+      {
+        "truth": false,
+        "score": 91.6,
+        "a": "MODERN SOFTWARE TECHNOLOGY, INC.",
+        "b": "MODERN TECHNOLOGY SOLUTIONS, INC.",
+        "a_country": "US",
+        "b_country": "US",
+        "reason": "name 90 ('modern software technology' ~ 'modern technology solutions'); same country +2"
+      },
+      {
+        "truth": false,
+        "score": 91.1,
+        "a": "MILLENNIUM MANUFACTURING CORP",
+        "b": "MILLENNIUM CONTRACTING, INC",
+        "a_country": "US",
+        "b_country": "US",
+        "reason": "name 89 ('millennium manufacturing' ~ 'millennium contracting'); same country +2"
+      },
+      {
+        "truth": false,
+        "score": 90.6,
+        "a": "Applied Construction Technology, Inc.",
+        "b": "APPLIED SECURITY TECHNOLOGIES INC",
+        "a_country": "US",
+        "b_country": "US",
+        "reason": "name 89 ('applied construction technology' ~ 'applied security technology'); same country +2"
+      },
+      {
+        "truth": false,
+        "score": 90.0,
+        "a": "VC Aerospace",
+        "b": "V2X AEROSPACE LLC",
+        "a_country": "US",
+        "b_country": "US",
+        "reason": "name 88 ('vc aerospace' ~ 'v2x aerospace'); same country +2"
+      }
+    ]
+  },
+  "us_awardees_with_uei": {
+    "n_pairs": 406,
+    "n_positive": 1,
+    "threshold": 90.0,
+    "review_floor": 80.0,
+    "rules_only": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1": 1.0,
+      "tp": 1,
+      "fp": 0,
+      "fn": 0
+    },
+    "sweep": [
+      {
+        "threshold": 70,
+        "precision": 0.0385,
+        "recall": 1.0,
+        "f1": 0.0741,
+        "tp": 1,
+        "fp": 25,
+        "fn": 0
+      },
+      {
+        "threshold": 72,
+        "precision": 0.0476,
+        "recall": 1.0,
+        "f1": 0.0909,
+        "tp": 1,
+        "fp": 20,
+        "fn": 0
+      },
+      {
+        "threshold": 74,
+        "precision": 0.05,
+        "recall": 1.0,
+        "f1": 0.0952,
+        "tp": 1,
+        "fp": 19,
+        "fn": 0
+      },
+      {
+        "threshold": 76,
+        "precision": 0.0625,
+        "recall": 1.0,
+        "f1": 0.1176,
+        "tp": 1,
+        "fp": 15,
+        "fn": 0
+      },
+      {
+        "threshold": 78,
+        "precision": 0.0833,
+        "recall": 1.0,
+        "f1": 0.1538,
+        "tp": 1,
+        "fp": 11,
+        "fn": 0
+      },
+      {
+        "threshold": 80,
+        "precision": 0.125,
+        "recall": 1.0,
+        "f1": 0.2222,
+        "tp": 1,
+        "fp": 7,
+        "fn": 0
+      },
+      {
+        "threshold": 82,
+        "precision": 0.2,
+        "recall": 1.0,
+        "f1": 0.3333,
+        "tp": 1,
+        "fp": 4,
+        "fn": 0
+      },
+      {
+        "threshold": 84,
+        "precision": 0.25,
+        "recall": 1.0,
+        "f1": 0.4,
+        "tp": 1,
+        "fp": 3,
+        "fn": 0
+      },
+      {
+        "threshold": 86,
+        "precision": 0.3333,
+        "recall": 1.0,
+        "f1": 0.5,
+        "tp": 1,
+        "fp": 2,
+        "fn": 0
+      },
+      {
+        "threshold": 88,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      {
+        "threshold": 90,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      {
+        "threshold": 92,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      {
+        "threshold": 94,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      {
+        "threshold": 96,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      {
+        "threshold": 98,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      },
+      {
+        "threshold": 100,
+        "precision": 1.0,
+        "recall": 1.0,
+        "f1": 1.0,
+        "tp": 1,
+        "fp": 0,
+        "fn": 0
+      }
+    ],
+    "errors_sample": []
+  },
+  "population": {
+    "ofac_entities": 10133,
+    "sam_organisations": 16292,
+    "gold_links": 9234,
+    "predicted_links": 9575,
+    "precision": 0.9539,
+    "recall": 0.9892,
+    "f1": 0.9712,
+    "tp": 9134,
+    "fp": 441,
+    "fn": 100,
+    "blocking_recall": 1.0
+  }
+}

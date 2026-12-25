@@ -1,0 +1,21 @@
+# promptfoo wiring for the NL-to-SQL eval (same cases as nlsql_eval.py).
+#
+#   PROMPTFOO_PYTHON=../backend/.venv/Scripts/python.exe   (Windows; Linux: ../backend/.venv/bin/python)
+#   npx promptfoo@latest eval -c promptfooconfig.yaml --no-cache
+#   npx promptfoo@latest view            # browse results in the promptfoo UI
+#
+# The provider calls OpsGraph's real NLSQLService (guard + read-only role included), so
+# promptfoo measures the whole system, not the model alone. Without ANTHROPIC_API_KEY it
+# uses the offline keyword baseline; the output records which model answered.
+description: OpsGraph NL-to-SQL
+prompts:
+  - "{{question}}"
+providers:
+  - id: file://promptfoo_provider.py
+    label: opsgraph-nlsql
+defaultTest:
+  assert:
+    - type: python
+      value: file://promptfoo_assert.py
+tests: file://nlsql_cases.yaml
+outputPath: results/promptfoo.json

@@ -1,0 +1,339 @@
+{
+  "sample": {
+    "n_pairs": 600,
+    "n_positive": 300,
+    "threshold": 90.0,
+    "review_floor": 80.0,
+    "rules_only": {
+      "precision": 0.97,
+      "recall": 0.97,
+      "f1": 0.97,
+      "tp": 291,
+      "fp": 9,
+      "fn": 9
+    },
+    "sweep": [
+      {
+        "threshold": 70,
+        "precision": 0.5,
+        "recall": 1.0,
+        "f1": 0.6667,
+        "tp": 300,
+        "fp": 300,
+        "fn": 0
+      },
+      {
+        "threshold": 72,
+        "precision": 0.5515,
+        "recall": 1.0,
+        "f1": 0.7109,
+        "tp": 300,
+        "fp": 244,
+        "fn": 0
+      },
+      {
+        "threshold": 74,
+        "precision": 0.6048,
+        "recall": 1.0,
+        "f1": 0.7538,
+        "tp": 300,
+        "fp": 196,
+        "fn": 0
+      },
+      {
+        "threshold": 76,
+        "precision": 0.6466,
+        "recall": 1.0,
+        "f1": 0.7853,
+        "tp": 300,
+        "fp": 164,
+        "fn": 0
+      },
+      {
+        "threshold": 78,
+        "precision": 0.7194,
+        "recall": 1.0,
+        "f1": 0.8368,
+        "tp": 300,
+        "fp": 117,
+        "fn": 0
+      },
+      {
+        "threshold": 80,
+        "precision": 0.7833,
+        "recall": 1.0,
+        "f1": 0.8785,
+        "tp": 300,
+        "fp": 83,
+        "fn": 0
+      },
+      {
+        "threshold": 82,
+        "precision": 0.8219,
+        "recall": 1.0,
+        "f1": 0.9023,
+        "tp": 300,
+        "fp": 65,
+        "fn": 0
+      },
+      {
+        "threshold": 84,
+        "precision": 0.8746,
+        "recall": 1.0,
+        "f1": 0.9331,
+        "tp": 300,
+        "fp": 43,
+        "fn": 0
+      },
+      {
+        "threshold": 86,
+        "precision": 0.9119,
+        "recall": 1.0,
+        "f1": 0.9539,
+        "tp": 300,
+        "fp": 29,
+        "fn": 0
+      },
+      {
+        "threshold": 88,
+        "precision": 0.9346,
+        "recall": 1.0,
+        "f1": 0.9662,
+        "tp": 300,
+        "fp": 21,
+        "fn": 0
+      },
+      {
+        "threshold": 90,
+        "precision": 0.97,
+        "recall": 0.97,
+        "f1": 0.97,
+        "tp": 291,
+        "fp": 9,
+        "fn": 9
+      },
+      {
+        "threshold": 92,
+        "precision": 0.9765,
+        "recall": 0.97,
+        "f1": 0.9732,
+        "tp": 291,
+        "fp": 7,
+        "fn": 9
+      },
+      {
+        "threshold": 94,
+        "precision": 0.9798,
+        "recall": 0.97,
+        "f1": 0.9749,
+        "tp": 291,
+        "fp": 6,
+        "fn": 9
+      },
+      {
+        "threshold": 96,
+        "precision": 0.9864,
+        "recall": 0.97,
+        "f1": 0.9782,
+        "tp": 291,
+        "fp": 4,
+        "fn": 9
+      },
+      {
+        "threshold": 98,
+        "precision": 0.9932,
+        "recall": 0.97,
+        "f1": 0.9815,
+        "tp": 291,
+        "fp": 2,
+        "fn": 9
+      },
+      {
+        "threshold": 100,
+        "precision": 0.9932,
+        "recall": 0.97,
+        "f1": 0.9815,
+        "tp": 291,
+        "fp": 2,
+        "fn": 9
+      }
+    ],
+    "errors_sample": [
+      {
+        "truth": false,
+        "score": 94.9,
+        "a": "JJO GENERAL TRADING GIDA SANAYI VE TICARET ANONIM SIRKETI",
+        "b": "ADOON GENERAL TRADING GIDA SANAYI VE TICARET ANONIM SIRKETI",
+        "a_country": "TR",
+        "b_country": "TR",
+        "reason": "name 93 ('jjo general trading gida sanayi ve ticaret anonim sirketi' ~ 'adoon general trading gida sanayi ve ticaret anonim sirketi'); same country +2"
+      },
+      {
+        "truth": true,
+        "score": 88.0,
+        "a": "IRAN PETROCHEMICAL COMMERCIAL COMPANY",
+        "b": "IRAN PETROCHEMICAL COMMERCIAL COMPANY",
+        "a_country": "CN",
+        "b_country": "TR",
+        "reason": "name 100 ('iran petrochemical commercial' ~ 'iran petrochemical commercial'); country CN!=TR -12"
+      },
+      {
+        "truth": false,
+        "score": 100.0,
+        "a": "IFIC",
+        "b": "IFIC HOLDING AG",
+        "a_country": null,
+        "b_country": "DE",
+        "reason": "name 100 ('ific' ~ 'ific')"
+      },
+      {
+        "truth": true,
+        "score": 88.0,
+        "a": "PETROCHEMICAL COMMERCIAL COMPANY INTERNATIONAL",
+        "b": "PETROCHEMICAL COMMERCIAL COMPANY INTERNATIONAL LTD",
+        "a_country": "IR",
+        "b_country": "AE",
+        "reason": "name 100 ('petrochemical commercial international' ~ 'petrochemical commercial international'); country IR!=AE -12"
+      },
+      {
+        "truth": false,
+        "score": 90.5,
+        "a": "GAZPROM TELEKOM, OOO",
+        "b": "GAZPROM BURENIE, OOO",
+        "a_country": "RU",
+        "b_country": "RU",
+        "reason": "name 89 ('obshchestvo s ogranichennoi otvetstvennostyu gazprom telekom' ~ 'obshchestvo s ogranichennoi otvetstvennostyu gazprom burenie'); same country +2"
+      },
+      {
+        "truth": true,
+        "score": 88.0,
+        "a": "GAZPROMBANK JOINT STOCK COMPANY",
+        "b": "GAZPROMBANK OAO",
+        "a_country": "CN",
+        "b_country": "RU",
+        "reason": "name 100 ('gazprombank open joint stock' ~ 'gazprombank open joint stock'); country CN!=RU -12"
+      },
+      {
+        "truth": true,
+        "score": 88.0,
+        "a": "EMPRESA CUBANA DE AVIACION",
+        "b": "CUBANA AIRLINES",
+        "a_country": "AO",
+        "b_country": "GY",
+        "reason": "name 100 ('empresa cubana de aviacion' ~ 'empresa cubana de aviacion'); country AO!=GY -12"
+      },
+      {
+        "truth": true,
+        "score": 88.0,
+        "a": "TREN DE ARAGUA",
+        "b": "EL TREN DE ARAGUA",
+        "a_country": "BO",
+        "b_country": "VE",
+        "reason": "name 100 ('tren de aragua' ~ 'tren de aragua'); country BO!=VE -12"
+      },
+      {
+        "truth": false,
+        "score": 90.6,
+        "a": "ROSATOM DIGITAL SOLUTIONS LIMITED LIABILITY COMPANY",
+        "b": "LIMITED LIABILITY COMPANY RUSSIAN DIGITAL SOLUTIONS",
+        "a_country": "RU",
+        "b_country": "RU",
+        "reason": "name 89 ('rosatom digital solutions liability' ~ 'liability russian digital solutions'); same country +2"
+      },
+      {
+        "truth": true,
+        "score": 88.0,
+        "a": "LIMITED LIABILITY COMPANY VOLGA DNEPR MOSCOW",
+        "b": "LIMITED LIABILITY COMPANY VOLGA DNEPR MOSCOW",
+        "a_country": "CN",
+        "b_country": "RU",
+        "reason": "name 100 ('liability volga dnepr moscow' ~ 'liability volga dnepr moscow'); country CN!=RU -12"
+      },
+      {
+        "truth": false,
+        "score": 100.0,
+        "a": "AUC",
+        "b": "UNITED SELF-DEFENSE FORCES OF COLOMBIA",
+        "a_country": "US",
+        "b_country": null,
+        "reason": "name 100 ('auc' ~ 'auc')"
+      },
+      {
+        "truth": false,
+        "score": 92.3,
+        "a": "NAUCHNO PROIZVODSTVENNOE PREDPRIYATIE ITELMA",
+        "b": "NAUCHNO PROIZVODSTVENNOE PREDPRIYATIE BURENIE",
+        "a_country": "RU",
+        "b_country": "RU",
+        "reason": "name 90 ('nauchno proizvodstvennoe predpriyatie itelma' ~ 'nauchno proizvodstvennoe predpriyatie burenie'); same country +2"
+      },
+      {
+        "truth": true,
+        "score": 88.0,
+        "a": "KOREA TANGUN TRADING CORPORATION",
+        "b": "RYUNGSENG TRADING CORPORATION",
+        "a_country": "KP",
+        "b_country": "KN",
+        "reason": "name 100 ('korea tangun trading' ~ 'korea tangun trading'); country KP!=KN -12"
+      },
+      {
+        "truth": false,
+        "score": 97.7,
+        "a": "OBSHCHESTVO S OGRANICHENNOI OTVETSTVENNOSTYU PSB AVIALIZING",
+        "b": "PSB LIZING OOO",
+        "a_country": "RU",
+        "b_country": "RU",
+        "reason": "name 96 ('obshchestvo s ogranichennoi otvetstvennostyu psb avializing' ~ 'obshchestvo s ogranichennoi otvetstsvennostyu psb lizing'); same country +2"
+      },
+      {
+        "truth": false,
+        "score": 94.2,
+        "a": "FO-MENEDZHMENT OOO",
+        "b": "LIMITED LIABILITY COMPANY IK-MENEDZHMENT",
+        "a_country": "RU",
+        "b_country": "RU",
+        "reason": "name 92 ('liability fo menedzhment' ~ 'liability ik menedzhment'); same country +2"
+      },
+      {
+        "truth": true,
+        "score": 88.0,
+        "a": "CAPRIKAT LIMITED",
+        "b": "CAPRIKAT LIMITED",
+        "a_country": "CD",
+        "b_country": "VG",
+        "reason": "name 100 ('caprikat' ~ 'caprikat'); country CD!=VG -12"
+      },
+      {
+        "truth": false,
+        "score": 97.2,
+        "a": "VB-SERVICE COMPANY LIMITED",
+        "b": "LLC VEB SERVICE",
+        "a_country": "RU",
+        "b_country": "RU",
+        "reason": "name 95 ('vb service' ~ 'veb service'); same country +2"
+      },
+      {
+        "truth": true,
+        "score": 88.0,
+        "a": "DCB FINANCE LIMITED",
+        "b": "DCB FINANCE LIMITED",
+        "a_country": "CN",
+        "b_country": "VG",
+        "reason": "name 100 ('dcb finance' ~ 'dcb finance'); country CN!=VG -12"
+      }
+    ]
+  },
+  "population": {
+    "ofac_entities": 10133,
+    "sam_organisations": 16292,
+    "gold_links": 9234,
+    "predicted_links": 9304,
+    "precision": 0.9549,
+    "recall": 0.9621,
+    "f1": 0.9585,
+    "tp": 8884,
+    "fp": 420,
+    "fn": 350,
+    "blocking_recall": 0.9999
+  }
+}

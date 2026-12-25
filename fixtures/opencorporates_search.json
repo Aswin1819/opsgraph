@@ -1,0 +1,15 @@
+{
+  "_note": "HAND-BUILT, not recorded: no OPENCORPORATES_API_TOKEN was available. Shape follows the public OpenCorporates API v0.4 docs (results.companies[].company). Company numbers are fictional.",
+  "api_version": "0.4",
+  "results": {
+    "companies": [
+      {"company": {"name": "EXAMPLE ABRASIVES, INC.", "company_number": "X1234567", "jurisdiction_code": "us_wi",
+                   "incorporation_date": "1998-04-01", "dissolution_date": "2024-11-15", "company_type": "Domestic Business",
+                   "current_status": "Dissolved", "inactive": true, "registered_address_in_full": "2 ELM ST, MINOCQUA, WI"}},
+      {"company": {"name": "EXAMPLE ABRASIVES HOLDINGS LLC", "company_number": "Y7654321", "jurisdiction_code": "us_wi",
+                   "incorporation_date": "2010-02-01", "dissolution_date": null, "company_type": "LLC",
+                   "current_status": "Active", "inactive": false, "registered_address_in_full": "3 OAK ST, MINOCQUA, WI"}}
+    ],
+    "page": 1, "per_page": 3, "total_pages": 1, "total_count": 2
+  }
+}

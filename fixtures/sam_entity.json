@@ -1,0 +1,22 @@
+{
+  "_note": "HAND-BUILT, not recorded: no SAM_API_KEY was available. Shape follows the public SAM.gov Entity Management API v3 docs (entityData[].entityRegistration / coreData). The UEIs are fictional. Re-record with a real key before trusting the adapter in production.",
+  "totalRecords": 2,
+  "entityData": [
+    {
+      "entityRegistration": {
+        "ueiSAM": "ZQWQAEPFN6K8", "cageCode": "1ABC2", "legalBusinessName": "EXAMPLE DEFENSE SYSTEMS LLC",
+        "dbaName": "EDS", "registrationStatus": "Active", "registrationExpirationDate": "2027-09-30"
+      },
+      "coreData": {"physicalAddress": {"addressLine1": "1 MAIN ST", "city": "WILMINGTON", "stateOrProvinceCode": "NC",
+                                        "zipCode": "28411", "countryCode": "USA"}}
+    },
+    {
+      "entityRegistration": {
+        "ueiSAM": "W3BFJSMJ3FG6", "cageCode": "9XYZ9", "legalBusinessName": "EXAMPLE ABRASIVES, INC.",
+        "dbaName": null, "registrationStatus": "Inactive", "registrationExpirationDate": "2025-03-01"
+      },
+      "coreData": {"physicalAddress": {"addressLine1": "2 ELM ST", "city": "MINOCQUA", "stateOrProvinceCode": "WI",
+                                        "zipCode": "54548", "countryCode": "USA"}}
+    }
+  ]
+}

@@ -1,0 +1,22 @@
+[project]
+name = "opsgraph"
+version = "0.1.0"
+description = "Supplier-risk data integration: ingestion, entity resolution, NL-to-SQL"
+requires-python = ">=3.11"
+dependencies = [
+  "fastapi>=0.115", "uvicorn[standard]>=0.30", "psycopg[binary]>=3.2", "httpx>=0.27", "sqlglot>=25",
+  "rapidfuzz>=3.9", "anthropic>=0.40", "pydantic-settings>=2.4", "pycountry>=24.6", "pyyaml>=6",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "pytest-httpx>=0.30", "pgserver>=0.1.4", "ruff==0.17.8", "pre-commit>=4"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.setuptools.packages.find]
+include = ["opsgraph*"]
+
+[tool.setuptools.package-data]
+opsgraph = ["schema.sql"]

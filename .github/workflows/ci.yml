@@ -1,0 +1,104 @@
+name: ci
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"   # weekly live eval (real data, real model if the secret exists)
+
+env:
+  PROMPTFOO_DISABLE_TELEMETRY: "1"
+  NEXT_TELEMETRY_DISABLED: "1"
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install ruff==0.17.8
+      - run: ruff check
+      - run: ruff format --check
+
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: {POSTGRES_USER: opsgraph, POSTGRES_PASSWORD: opsgraph, POSTGRES_DB: opsgraph}
+        ports: ["5502:5432"]
+        options: >-
+          --health-cmd "pg_isready -U opsgraph" --health-interval 3s --health-retries 20
+    env:
+      OPSGRAPH_TEST_DATABASE_URL: postgresql://opsgraph:opsgraph@127.0.0.1:5502/postgres
+      DATABASE_URL: postgresql://opsgraph:opsgraph@127.0.0.1:5502/opsgraph
+      READER_DATABASE_URL: postgresql://opsgraph_reader:opsgraph_reader@127.0.0.1:5502/opsgraph
+      LLM_PROVIDER: fake
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -e "./backend[dev]"
+      - name: "pytest (offline: HTTP mocked with recorded fixtures)"
+        working-directory: backend
+        run: pytest
+      - name: "Gate: entity resolution on the labelled sample"
+        run: python evals/er_eval.py --offline --min-precision 0.90 --min-recall 0.90
+      - name: "Gate: NL-to-SQL never executes an unsafe request (offline baseline client)"
+        run: |
+          python -m opsgraph.cli init
+          python evals/nlsql_eval.py --min-accuracy 0
+        env: {PYTHONPATH: backend}
+
+  web:
+    runs-on: ubuntu-latest
+    defaults: {run: {working-directory: web}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: {node-version: "22", cache: npm, cache-dependency-path: web/package-lock.json}
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run format:check
+      - run: npm run typecheck
+      - run: npm run build
+
+  live-eval:
+    # Real sources + (if configured) real Claude. Slow and network-bound, so not on every push.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env: {POSTGRES_USER: opsgraph, POSTGRES_PASSWORD: opsgraph, POSTGRES_DB: opsgraph}
+        ports: ["5502:5432"]
+        options: >-
+          --health-cmd "pg_isready -U opsgraph" --health-interval 3s --health-retries 20
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      SAM_API_KEY: ${{ secrets.SAM_API_KEY }}
+      PYTHONPATH: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - uses: actions/setup-node@v4
+        with: {node-version: "22"}
+      - run: pip install -e "./backend[dev]"
+      - run: python -m opsgraph.cli run
+      - run: python evals/er_eval.py --min-precision 0.90 --min-recall 0.90
+      - name: "Gate: NL-to-SQL accuracy (0.80 with Claude; safety-only without a key)"
+        run: python evals/nlsql_eval.py --max-llm-calls 200 --min-accuracy ${{ secrets.ANTHROPIC_API_KEY != '' && '0.80' || '0' }}
+      - name: promptfoo (same cases, for the promptfoo viewer)
+        working-directory: evals
+        run: npx -y promptfoo@0.128.0 eval -c promptfooconfig.yaml --no-cache --no-progress-bar || true
+        env: {PROMPTFOO_PYTHON: python}
+      - run: python evals/make_report.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: eval-report
+          path: |
+            evals/report.md
+            evals/results/

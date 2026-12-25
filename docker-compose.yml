@@ -1,0 +1,49 @@
+# docker compose up --build      -> Postgres :5502, API :8102, web :3102
+# Then load data:  click "Run pipeline" on http://localhost:3102/pipelines
+#            or:   docker compose exec api python -m opsgraph.cli run
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: opsgraph
+      POSTGRES_PASSWORD: opsgraph
+      POSTGRES_DB: opsgraph
+    ports: ["127.0.0.1:5502:5432"]   # local only: POSTGRES_USER is a superuser
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U opsgraph -d opsgraph"]
+      interval: 3s
+      retries: 20
+
+  api:
+    build: {context: ., dockerfile: backend/Dockerfile}
+    environment:
+      DATABASE_URL: postgresql://opsgraph:opsgraph@db:5432/opsgraph
+      READER_DATABASE_URL: postgresql://opsgraph_reader:opsgraph_reader@db:5432/opsgraph
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_MODEL: ${ANTHROPIC_MODEL:-claude-sonnet-5-6}
+      SAM_API_KEY: ${SAM_API_KEY:-}
+      OPENCORPORATES_API_TOKEN: ${OPENCORPORATES_API_TOKEN:-}
+      EVAL_RESULTS_DIR: /app/evals/results
+    ports: ["127.0.0.1:8102:8102"]   # no auth: keep it on this machine
+    depends_on:
+      db: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8102/api/health', timeout=3)"]
+      interval: 5s
+      retries: 20
+
+  web:
+    build:
+      context: web
+      args: {API_URL: "http://api:8102"}
+    ports: ["127.0.0.1:3102:3102"]
+    depends_on:
+      api: {condition: service_healthy}
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3102/"]
+      interval: 5s
+      retries: 20
+
+volumes:
+  pgdata:

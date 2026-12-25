@@ -27,9 +27,8 @@ Docker is not installed on this machine. Options: SQLite fallback (5 portability
 read-only transactions, so it would test none of the guardrails); a manual Postgres install (needs admin and
 user action); **`pgserver` wheel** (real Postgres 16 binaries from pip). **Pick: pgserver.** `scripts/local_pg.py`
 runs it on port 5502 with the same credentials as docker-compose, and the tests use it for throwaway servers.
-*Later:* Docker was installed afterwards. Compose is built and healthy, but the ingestion check was interrupted when
-Docker stopped: first the engine crashed on this 13.7 GB machine, then the user stopped Docker. pgserver stays the
-tested path.
+*Later:* Docker was installed afterwards and the compose path now passes end to end (build, health checks, a full
+ingestion and entity-resolution run, API and web checks). pgserver stays the path the tests use.
 
 ## D4. Incremental sync strategy per source
 | source | change signal | watermark |

@@ -66,12 +66,10 @@ docker compose up --build
 ```
 Then open http://localhost:3102/pipelines and click **Run pipeline** (about 4–6 min the first time, mostly the USAspending
 API), or run `docker compose exec api python -m opsgraph.cli run`.
-> Built and healthy; the ingestion check was interrupted when Docker stopped (Docker 29.10.2, Compose v5.8.1). Both
-> images build, Postgres reports healthy, the API's `/api/health` returns ok, and the web app serves on 3102. The full
-> flow (ingestion → dashboard → NL question) has not completed in Docker. On the first try the Docker engine crashed
-> mid-ingestion on the 13.7 GB build machine. On the second try, Docker was stopped by the user. The whole flow is
-> tested in Option B. In Docker, NL questions use `ANTHROPIC_API_KEY` if you set one, otherwise the
-> offline baseline, because the container has no Claude Code login.
+> Tested end to end (Docker 29.10.2, Compose v5.8.1). The images build in about 3.5 min and the stack is healthy
+> 19 s after `up`. A full ingestion and entity-resolution run takes about 3.5 min, and every API endpoint and web page
+> answers. In Docker, NL questions use `ANTHROPIC_API_KEY` if you set one, otherwise the offline baseline, because
+> the container has no Claude Code login.
 
 ### Option B: no Docker (tested on Windows 11)
 ```powershell
@@ -98,7 +96,7 @@ Optional: copy `.env.example` to `backend/.env` to set the provider, `SAM_API_KE
 
 ### Tests and evals
 ```powershell
-cd backend; .venv\Scripts\python -m pytest            # 92 tests; offline (fake LLM); starts its own throwaway Postgres
+cd backend; .venv\Scripts\python -m pytest            # 93 tests; offline (fake LLM); starts its own throwaway Postgres
 cd ..; backend\.venv\Scripts\python evals\er_eval.py   # ER precision/recall (needs a synced DB; --offline for the sample only)
 backend\.venv\Scripts\python evals\nlsql_eval.py       # NL-to-SQL accuracy + refusals
 backend\.venv\Scripts\python evals\make_report.py      # -> evals/report.md

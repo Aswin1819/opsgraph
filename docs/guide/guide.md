@@ -475,17 +475,25 @@ npm run start                                       # http://localhost:3102
 ## Run with Docker
 
 `docker compose up --build` starts Postgres (5502), the API (8102) and the web app (3102). Then click **Run pipeline**.
-This path is **built and healthy; the ingestion check was interrupted when Docker stopped** (Docker 29.10.2). Both images build, Postgres reports healthy (`pg_isready`), the
-API's `/api/health` returns ok, and the web app serves its pages. Compose health checks for the API and web (the web
-app now waits for a healthy API) were added afterwards and have not run yet. The full flow (ingestion, dashboard, NL question) has not completed in Docker. On the first try the
-Docker engine crashed mid-ingestion on the 13.7 GB build machine. On the second try, Docker was stopped by the user.
-The no-Docker path above tests all of that flow.
+This path is **tested end to end** (Docker 29.10.2, Compose v5.8.1, 25 Dec 2026):
+
+| Step | Time | Result |
+|---|---|---|
+| Build the API image | 57 s | ok |
+| Build the web image | 150 s | ok |
+| `up --wait` until all three are healthy | 19 s | ok, about 180 MB RAM in total |
+| `opsgraph.cli run` (all sources + ER) | 206 s | 2,909 new awards, 16,293 SAM and 10,133 OFAC parties, 18,986 suppliers |
+| API and web checks | under 1 s each | every endpoint and page answers as expected |
+
+The run also found a bug: OpenSanctions stamps every row with the export time, so each new SAM version marked every
+row as changed. That field is now left out of the change hash (a forced re-sync of the same version reports 16,293
+unchanged).
 In the container there is no Claude Code login, so NL questions use `ANTHROPIC_API_KEY` or the offline baseline.
 A root `.dockerignore` keeps the local database, virtualenv and `node_modules` out of the build context.
 
 ## Test
 
-`pytest` in `backend/` runs 92 tests in about a minute. They start their own throwaway Postgres. HTTP calls are
+`pytest` in `backend/` runs 93 tests in about a minute. They start their own throwaway Postgres. HTTP calls are
 replaced with small recorded samples of the real sources, so no network is used. The tests cover:
 
 - **Retries:** Retry-After, backoff, giving up, timeouts, no retry on 4xx.
@@ -582,8 +590,8 @@ to make the safety claim. 27 questions is a small set, so treat 100% as "no fail
 | Claude for the ER tie-break | wired, off by default, unmeasured | the rules already reach 95% precision; tie-break calls would add cost and break repeatability |
 | SAM Entity API adapter | built, off | needs an api.data.gov key; the fixture is hand-built from the docs |
 | OpenCorporates adapter | built, off | needs an API token; the fixture is hand-built from the docs |
-| Docker Compose | built and healthy; ingestion check interrupted when Docker stopped | first try: the engine crashed on the 13.7 GB build machine; second try: Docker stopped by the user |
-| CI workflow | written, YAML-checked, never run on GitHub | nothing has been pushed |
+| Docker Compose | tested end to end | build, health checks, full ingestion and ER, API and web checks |
+| CI workflow | written, YAML-checked, pushed | its first GitHub run has not been checked from here |
 | Excluded individuals (~89k) | out of scope | a different matching problem, with more privacy weight |
 | Stable supplier IDs | not built | ER rebuilds suppliers each run |
 | USAspending history | recent slice only (8,782 awards so far) | each run reads a 3,000-award budget and continues next time |

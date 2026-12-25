@@ -109,6 +109,19 @@ def test_schema_drift_blocks_load_and_keeps_watermark(conn, settings, httpx_mock
     assert {"check_name": "schema_drift", "status": "fail"} in alerts
 
 
+def test_new_export_with_only_last_seen_changed_is_unchanged(conn, settings, httpx_mock, no_sleep_client):
+    _load_all(conn, settings, httpx_mock, no_sleep_client)
+    lines = fixture_text("sam_exclusions.csv").splitlines()
+    restamped = [lines[0]] + [
+        re.sub(r'"\d{4}-\d\d-\d\dT[\d:]+","([^"]*)"$', r'"2099-01-01T00:00:00","\1"', ln) for ln in lines[1:]
+    ]
+    assert restamped[1:] != lines[1:]  # every row has a new last_seen
+    httpx_mock.add_response(url=INDEX_URL, json={"updated_at": "2099-01-01T00:00:00"})
+    httpx_mock.add_response(url=CSV_URL, content=("\n".join(restamped) + "\n").encode())
+    s = run_source(conn, SamExclusions(), settings, no_sleep_client)
+    assert s.status == "success" and s.updated == 0 and s.inserted == 0 and s.unchanged > 0
+
+
 def test_source_error_is_recorded_not_raised(conn, settings, httpx_mock):
     from opsgraph.http import RetryingClient
 

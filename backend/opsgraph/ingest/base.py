@@ -58,8 +58,10 @@ class RunSummary:
     message: str = ""
 
 
-def content_hash(payload: dict) -> str:
-    return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
+def content_hash(payload: dict, ignore: frozenset[str] = frozenset()) -> str:
+    """Hash of the payload, minus fields that change on every export without the record changing."""
+    kept = {k: v for k, v in payload.items() if k not in ignore}
+    return hashlib.sha256(json.dumps(kept, sort_keys=True, default=str).encode()).hexdigest()
 
 
 def run_source(
@@ -173,6 +175,7 @@ def _upsert_raw(
         )
     }
     known = set(existing)
+    volatile = getattr(source, "volatile_fields", frozenset())
     changed: list[dict] = []
     seen: set[str] = set()
     with conn.cursor() as cur:
@@ -181,7 +184,7 @@ def _upsert_raw(
             if key in seen:  # in-batch duplicate (already reported by DQ): keep the first
                 continue
             seen.add(key)
-            h = content_hash(rec)
+            h = content_hash(rec, volatile)
             old = existing.get(key)
             if old == h:
                 summary.unchanged += 1

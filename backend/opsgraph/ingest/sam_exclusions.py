@@ -61,6 +61,9 @@ class SamExclusions:
         "last_change",
     }
 
+    # OpenSanctions stamps every row with the export time; hashing it would mark every row changed on every version.
+    volatile_fields: ClassVar[frozenset[str]] = frozenset({"last_seen"})
+
     def available(self, settings: Settings) -> tuple[bool, str]:
         return True, ""
 

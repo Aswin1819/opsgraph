@@ -1,0 +1,11 @@
+flowchart TD
+  A["Buyer types a name<br/>(and a UEI, if known)"] --> B["Clean the name<br/>v.c. displays incorporated → vc displays"]
+  B --> C{"UEI given?"}
+  C -- "yes" --> D["Same UEI on a list: certain match<br/>Different UEI: ruled out"]
+  C -- "no" --> E["Fetch list entries that share<br/>a distinctive word"]
+  E --> F["Score each pair<br/>(same scorer as entity resolution)"]
+  D --> G{"Best active hit"}
+  F --> G
+  G -- "90 or more" --> H["MATCH: stop, compliance review"]
+  G -- "80 to 90" --> I["POSSIBLE: a person compares details"]
+  G -- "below 80" --> J["CLEAR, as of the list dates shown"]

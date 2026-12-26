@@ -1,0 +1,9 @@
+flowchart LR
+  T["Run pipeline"] --> U["USAspending<br/>2,899 new awards"]
+  T --> S["SAM exclusions<br/>1 new listing"]
+  T --> O["OFAC<br/>'not modified' (304)"]
+  T --> K["SAM entity, OpenCorporates<br/>skipped: no key"]
+  U --> ER["Entity resolution<br/>20,243 suppliers"]
+  S --> ER
+  O --> ER
+  O -. "if the host is down" .-> F["Run marked failed,<br/>old copy kept,<br/>warning on every page"]

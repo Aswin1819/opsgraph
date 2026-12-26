@@ -1,0 +1,9 @@
+flowchart TD
+  Q["Question"] --> M{"Claude:<br/>safe and on-topic?"}
+  M -- "no" --> R1["Refused by the model<br/>(delete, other schemas, 'ignore your rules')"]
+  M -- "yes" --> S["SQL"]
+  S --> G{"Guard: one SELECT,<br/>allowed views and functions"}
+  G -- "no" --> R2["Refused by the guard"]
+  G -- "yes" --> DB{"Database: read-only user,<br/>5 s, temp-space limit"}
+  DB -- "too expensive" --> R3["Stopped, with a plain reason<br/>and a hint to narrow it"]
+  DB -- "ok" --> OK["Rows (max 200)"]

@@ -23,10 +23,15 @@ Russian, and US contractors that share generic words (*Titan Industries* vs *TRI
 
 ## What it does (real numbers from the last run, see `evals/report.md`)
 - Ingests contract awards 3,000 per run (largest first, one day of modifications at a time; each run continues
-  where the last stopped; **8,782 awards** after three runs), **16,292 excluded organisations** and **10,133 OFAC
-  entities**: ~29k source records.
-- Entity resolution turns them into **~19.6k suppliers**, about **9k linked across ≥2 sources**.
-  Against OpenSanctions' curated OFAC↔SAM links: **precision ≈95%, recall ≈99%** over the full population.
+  where the last stopped; **11,681 awards** after four runs), **16,293 excluded organisations** and **10,133 OFAC
+  entities**: ~29.6k source records.
+- Entity resolution turns them into **~20.2k suppliers**, about **9k linked across ≥2 sources**.
+  Against OpenSanctions' curated OFAC↔SAM links: **precision 95.7%, recall 99.2%** over the full population.
+  Doubtful pairs (score 80–90) wait for a person: 1,951 of them.
+- Screen page: check a new vendor against the exclusion and sanctions lists before onboarding. It finds
+  "V.C. Displays Incorporated" as "VC DISPLAYS, INC.", where a text search finds nothing.
+- Every flag is explained in one sentence (which list, which record, how it was linked, awards after the listing
+  date), and every answer shows how fresh each source is. Newly listed suppliers get a "new" badge.
 - Dashboard: awarded suppliers with active risk signals. On real data this is a short list (after the v2 fix, one
   same-UEI match), which is the realistic outcome: debarred firms rarely get fresh awards.
 - Pipelines page: watermarks, row counts (new/changed/unchanged), retries, and data-quality alerts.
@@ -96,7 +101,7 @@ Optional: copy `.env.example` to `backend/.env` to set the provider, `SAM_API_KE
 
 ### Tests and evals
 ```powershell
-cd backend; .venv\Scripts\python -m pytest            # 93 tests; offline (fake LLM); starts its own throwaway Postgres
+cd backend; .venv\Scripts\python -m pytest            # 113 tests; offline (fake LLM); starts its own throwaway Postgres
 cd ..; backend\.venv\Scripts\python evals\er_eval.py   # ER precision/recall (needs a synced DB; --offline for the sample only)
 backend\.venv\Scripts\python evals\nlsql_eval.py       # NL-to-SQL accuracy + refusals
 backend\.venv\Scripts\python evals\make_report.py      # -> evals/report.md
@@ -117,7 +122,8 @@ CLI: `python -m opsgraph.cli init | reset | sync [source…] | resolve | run | a
   Incremental sync with a (day, page) watermark is the answer, not a bigger first load.
 - **OpenSanctions mirror for SAM exclusions:** no key needed, but CC BY-NC (non-commercial only). Production should use
   the official SAM extract.
-- **ER is a full rebuild each run:** simple and consistent, but `supplier_id` is not stable across runs.
+- **ER is a full rebuild each run:** simple and consistent. A supplier's ID is its oldest source record's ID, so links
+  survive re-runs; the ID changes only if that record is later split out.
 - **Precision over recall in ER:** a false match accuses a real contractor. Ambiguous pairs go to a review queue
   (or an optional LLM tie-breaker), not to automatic merges.
 - **Organisations only.** ~89k individuals on the exclusions list are out of scope (different matching problem, more
@@ -140,7 +146,8 @@ CLI: `python -m opsgraph.cli init | reset | sync [source…] | resolve | run | a
 `backend/tests/` · `backend/scripts/local_pg.py` · `web/` (Next.js, Tailwind, shadcn/ui-style components) · `evals/` (labels, cases, runners, promptfoo,
 report) · `fixtures/` (recorded real samples + two hand-built fixtures for keyed APIs) · `.github/workflows/ci.yml`
 Read next: [LEARNING.md](LEARNING.md) · [CUSTOMER_BRIEF.md](CUSTOMER_BRIEF.md) · [DECISIONS.md](DECISIONS.md) ·
-[evals/report.md](evals/report.md)
+[evals/report.md](evals/report.md) · [docs/scenarios.md](docs/scenarios.md) (7 real-world scenarios, run end to end) ·
+[docs/edge-cases.md](docs/edge-cases.md) (37 edge cases)
 
 ## License
 MIT, see [LICENSE](LICENSE). The SAM exclusions data comes through the OpenSanctions mirror, which is CC BY-NC.

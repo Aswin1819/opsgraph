@@ -1,0 +1,14 @@
+sequenceDiagram
+  participant U as Category manager
+  participant A as Ask page
+  participant C as Claude
+  participant G as SQL guard
+  participant DB as Database (read-only)
+  U->>A: Which of our top 20 suppliers have any exclusion?
+  A->>C: question + table descriptions + rules
+  C-->>A: SQL + a one-line explanation
+  A->>G: is this one safe SELECT on allowed views?
+  G-->>A: yes, with a LIMIT added
+  A->>DB: run as the read-only user, 5 s limit
+  DB-->>A: 0 rows
+  A-->>U: "No rows matched: none do, as of these dates"

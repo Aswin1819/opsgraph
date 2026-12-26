@@ -1,0 +1,12 @@
+sequenceDiagram
+  participant P as Publisher (SAM)
+  participant R as Weekly refresh
+  participant ER as Entity resolution
+  participant D as Dashboard
+  Note over P: VC Displays is listed
+  R->>P: download the new list version
+  P-->>R: 16,293 entries (1 new)
+  R->>R: quality checks, then save (inserted 1)
+  R->>ER: re-link all records
+  ER-->>D: VC Displays: usaspending + sam_exclusions, high risk
+  D->>D: first seen less than 7 days ago, so a red "new" badge, sorted first

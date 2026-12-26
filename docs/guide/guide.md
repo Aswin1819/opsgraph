@@ -416,17 +416,20 @@ dangerous SQL, so the guard has to stop it.
 and only through the NL-to-SQL service.
 
 The Next.js app proxies `/api/*` to the backend, so the browser talks to one origin. (The API also allows CORS from :3102, as a fallback for local dev.) It
-has five pages:
+has six pages:
 
 - **Dashboard:** KPIs and the list of awarded suppliers with active risk signals.
-- **Suppliers:** search, plus a detail page with source records, signals, awards and the linking evidence.
+- **Suppliers:** search, plus a detail page. It opens with "Why this supplier is flagged" (one sentence of evidence per
+  flag), then source records, signals, awards and the matching decisions.
+- **Screen:** check a new vendor's name (and UEI) against the exclusion and sanctions lists before onboarding.
 - **Pipelines:** sources, watermarks, run history, data-quality alerts, and the Run button.
 - **Entity Resolution:** eval metrics, the threshold chart, and the review queue.
 - **Ask:** a question box. It shows the generated SQL, the executed SQL and the results.
 
 The UI uses the portfolio's shared design system: Tailwind with CSS-variable tokens, shadcn/ui-style
 components on Radix, the Inter font, slate neutrals, indigo as the accent, and green/amber/red/blue for
-success/warning/danger/info. It has light and dark themes, AA contrast, visible focus rings, and empty, loading and
+success/warning/danger/info. Every page that shows an answer has a "Data as of" line, which turns into a warning when
+a source is stale or its last refresh failed. It has light and dark themes, AA contrast, visible focus rings, and empty, loading and
 error states on every page.
 
 # 6. Key decisions and trade-offs
@@ -441,7 +444,7 @@ The full scoring is in `DECISIONS.md`. The short version:
 | Incremental sync | a different change signal per source | more code than one generic method |
 | DQ failures | block only on a missing required field | other problems load and raise an alert |
 | ER ground truth | OpenSanctions links + UEI equality + a hand-reviewed set | the labels are not fully independent of name matching |
-| ER rebuild | full rebuild each run | `supplier_id` changes between runs |
+| ER rebuild | full rebuild each run; ID = the cluster's oldest record | an ID changes only if that record is split out |
 | ER scope | cross-source pairs only, UEI is a hard rule | relies on each source being clean inside |
 | ER threshold | 90 to match, 80–90 to review | precision over recall |
 | NL safety | four layers, views only | the model cannot see raw tables |
@@ -449,6 +452,10 @@ The full scoring is in `DECISIONS.md`. The short version:
 | Local LLM | your Claude Code login via `claude -p` | one subprocess per call: slower, and it uses your subscription |
 | Eval tool | promptfoo (not Langfuse) | a simpler viewer, but no server or account |
 | CI gating | gate on safety always; gate on accuracy only with a key | baseline accuracy is not gated |
+| Onboarding screen | a new endpoint reusing the ER scorer | one more page (D22) |
+| ER false merges | −10 when the distinctive words differ | a strong pair goes to review instead of merging (D25) |
+| Expensive questions | stop and explain; no repair | the user narrows the question themselves (D24) |
+| Freshness | stale after 8 days or a failed run; "new" = first seen in 7 days | "new" is our date, not the publisher's (D26) |
 
 # 7. How to run, test and evaluate it
 
@@ -493,7 +500,7 @@ A root `.dockerignore` keeps the local database, virtualenv and `node_modules` o
 
 ## Test
 
-`pytest` in `backend/` runs 93 tests in about a minute. They start their own throwaway Postgres. HTTP calls are
+`pytest` in `backend/` runs 113 tests in about a minute. They start their own throwaway Postgres. HTTP calls are
 replaced with small recorded samples of the real sources, so no network is used. The tests cover:
 
 - **Retries:** Retry-After, backoff, giving up, timeouts, no retry on 4xx.
@@ -505,6 +512,7 @@ replaced with small recorded samples of the real sources, so no network is used.
 - **LLM providers:** provider choice, the CLI command and its environment, error and token handling, the JSON retry
   (the CLI is replaced by a fake, so no login is used).
 - **API:** every endpoint.
+- **Real-world edge cases** (`test_scenario_edge_cases.py`, 20 tests): one per fix from chapter 9.
 
 ## Evaluate
 
@@ -526,15 +534,19 @@ entity. That gives 9,234 known true pairs. We compare our clusters with them.
 
 | Metric | Value | Meaning |
 |---|---|---|
-| Precision | 95.4% (441 false positives) | when we link two records, we are right 95 times in 100 |
-| Recall | 98.9% (100 misses) | we find 99 of every 100 known links |
+| Precision | 95.7% (411 false positives) | when we link two records, we are right 96 times in 100 |
+| Recall | 99.2% (75 misses) | we find 99 of every 100 known links |
 | Blocking recall | 100% | blocking never hid a known pair from the matcher |
 
 Be careful with this number. OpenSanctions also uses name matching (with human review), so it is not a fully
 independent judge. It also misses some links, so some of our "false positives" are real matches.
 
-**Labelled sample (600 pairs, runs in CI).** Precision 97.1%, recall 100% at threshold 90. The threshold sweep shows
-precision rising from 65% at 70 to 99% at 94, while recall only drops at 94. So 90 is the point with high precision
+(Measured on the 26 Dec data, with the distinctive-word rule from chapter 9. On the same data before that rule:
+95.4% and 98.9%.)
+
+**Labelled sample (600 pairs, runs in CI).** Precision 98.0% (97.1% before the distinctive-word rule), recall 100% at
+threshold 90. The threshold sweep shows
+precision rising from 81% at 70 to 99% at 94, while recall only drops at 94. So 90 is the point with high precision
 and no lost matches.
 
 **US contractors (406 pairs).** This set exists because of a real bug. Version 1 flagged four awarded US contractors
@@ -544,7 +556,7 @@ distinctive names and US contractors do not. The fix scored the distinctive word
 
 | Mode | False flags |
 |---|---|
-| names only (UEIs hidden) | 6 of 406, e.g. *Seneca Medical Group* vs *SENECA MECHANICAL LLC* |
+| names only (UEIs hidden) | 5 of 406, e.g. *Seneca Medical Group* vs *SENECA MECHANICAL LLC* |
 | production (UEIs visible, hard UEI rule on) | 0 |
 
 The lesson: **an eval set must look like the traffic it will see in production.** Also, these numbers are
@@ -553,8 +565,9 @@ optimistic, because the fixes were made after looking at errors on these same se
 ## What the dashboard found
 
 After the fix, one awarded supplier is flagged: **VC DISPLAYS, INC.** Its UEI is the same as a SAM exclusion record
-listed on 2026-09-23 (program "Reciprocal", active). It has four Defense Logistics Agency purchase orders. All four
-started **before** the listing date. So this is a lead for an analyst to review, not a violation. A flag is
+listed on 2026-09-23 (program "Reciprocal", active). After the 26 Dec refresh it has six Defense purchase orders. Five
+started before the listing date; one ($1,426.80) started the day after, and the supplier page now says so. This is a
+lead for an analyst to review, not a violation. A flag is
 evidence, never a verdict.
 
 ## NL-to-SQL
@@ -582,7 +595,239 @@ row with care. Claude refused all 8 bad prompts itself, so the guard never had t
 is what proves the guard: it deliberately sent dangerous SQL, and the guard stopped every query. You need both runs
 to make the safety claim. 27 questions is a small set, so treat 100% as "no failures found yet", not as a guarantee.
 
-# 9. What is stubbed, and why
+# 9. Real-world scenarios
+
+A system is only useful if it holds up for the people who use it. This chapter follows seven real tasks of a
+procurement and supplier-risk team through OpsGraph, on the real public data, on 26 December 2026. Each one says who
+it is for, what "good" looks like, what went wrong the first time, and what changed. The full run log is
+`docs/scenarios.md`; every edge case is in `docs/edge-cases.md`.
+
+| # | Who | The question they bring | Result |
+|---|---|---|---|
+| S1 | Buyer | "Can I onboard this vendor?" | fixed, then passed |
+| S2 | Data analyst | "Is this one company or two?" | passed; false merges found and fixed |
+| S3 | Compliance lead | "Did anyone we pay get listed this week?" | fixed, then passed |
+| S4 | Category manager | "Which of our top suppliers have exclusions?" | passed; one prompt rule added |
+| S5 | Analyst testing limits | "What if I ask it to delete something?" | passed |
+| S6 | Data engineer | "Did the weekly refresh work? What if a source is down?" | fixed, then passed |
+| S7 | Auditor | "Why exactly is this supplier flagged?" | fixed, then passed |
+
+## S1. Screening a new vendor before onboarding
+
+A buyer wants to add "V.C. Displays Incorporated". The list says "VC DISPLAYS, INC.". A text search for the vendor's
+spelling found **nothing**, which is the worst kind of answer, because it looks like "clear".
+
+The fix is a **Screen** page. It cleans the name the same way entity resolution does (lowercase, no punctuation, no
+"Inc."), compares it with every list entry that shares a distinctive word, and gives a verdict with the evidence.
+
+```mermaid
+flowchart TD
+  A["Buyer types a name<br/>(and a UEI, if known)"] --> B["Clean the name<br/>v.c. displays incorporated → vc displays"]
+  B --> C{"UEI given?"}
+  C -- "yes" --> D["Same UEI on a list: certain match<br/>Different UEI: ruled out"]
+  C -- "no" --> E["Fetch list entries that share<br/>a distinctive word"]
+  E --> F["Score each pair<br/>(same scorer as entity resolution)"]
+  D --> G{"Best active hit"}
+  F --> G
+  G -- "90 or more" --> H["MATCH: stop, compliance review"]
+  G -- "80 to 90" --> I["POSSIBLE: a person compares details"]
+  G -- "below 80" --> J["CLEAR, as of the list dates shown"]
+```
+
+**What "good" looks like:** a verdict, the list entry, its score and reason, and the date of each list. "Clear" is
+always "clear as of 26 Dec". A name made only of generic words ("Global Services LLC") gets a warning to add a UEI or
+country.
+
+## S2. One company, many spellings
+
+The same company appears in several sources with different spellings. Two different companies can share a name.
+Entity resolution must merge the first and keep the second apart.
+
+```mermaid
+flowchart LR
+  A["USAspending<br/>VC DISPLAYS, INC.<br/>UEI TJXMKJX9NLN5"] -- "same UEI" --> S1["One supplier"]
+  B["SAM exclusions<br/>VC Displays, Inc.<br/>UEI TJXMKJX9NLN5"] -- "same UEI" --> S1
+  C["LEIDOS, INC.<br/>UEI MYKL… (MD)"] --> S2["Supplier A"]
+  D["LEIDOS, INC.<br/>UEI MDSW… (VA)"] --> S3["Supplier B"]
+  E["THASOS MARITIME<br/>AND TRADING"] -. "score 80.5:<br/>human review" .- F["NAXOS MARITIME<br/>AND TRADING"]
+```
+
+**What went wrong:** "THASOS MARITIME AND TRADING" was merged with "NAXOS MARITIME AND TRADING" (score 90.5). The long
+shared tail outweighed the one word that names the company.
+
+**The fix:** if each name has a distinctive word the other lacks, and those words are not near-spellings of each other
+(so typos and plurals still pass), the score drops by 10. The pair goes to a person instead of merging silently.
+
+| Measure | Before | After |
+|---|---|---|
+| Labelled sample: precision (recall) | 97.1% (100%) | 98.0% (100%) |
+| All OFAC × SAM pairs: precision / recall | 95.4% / 98.9% | 95.5% / 99.0% |
+| Pairs waiting for human review | 5,077 | 1,951 |
+
+## S3. A supplier we pay is newly listed
+
+On Monday the compliance lead opens the dashboard. If a supplier we pay was listed last week, it must be at the top and
+clearly new. This pass replayed a real event: VC Displays' SAM exclusion (listed 23 Sep 2026).
+
+```mermaid
+sequenceDiagram
+  participant P as Publisher (SAM)
+  participant R as Weekly refresh
+  participant ER as Entity resolution
+  participant D as Dashboard
+  Note over P: VC Displays is listed
+  R->>P: download the new list version
+  P-->>R: 16,293 entries (1 new)
+  R->>R: quality checks, then save (inserted 1)
+  R->>ER: re-link all records
+  ER-->>D: VC Displays: usaspending + sam_exclusions, high risk
+  D->>D: first seen less than 7 days ago, so a red "new" badge, sorted first
+```
+
+**What went wrong:** it was flagged, but looked exactly like a listing from months ago. And when a category manager
+asked "which suppliers were newly listed this week?", Claude returned 50 entries from the first-ever load.
+
+**The fix:** one definition of **new**, kept in the database view: first seen in the last 7 days, and not part of the
+first load. The dashboard, the supplier page and plain-English questions all use it. The real refresh that day also
+brought one genuinely new SAM listing (LLC SURGUTMEBEL, Russia). We have never paid it, so it is not on the flagged
+list, but the "new this week" question finds it.
+
+## S4. A category manager asks in plain English
+
+```mermaid
+sequenceDiagram
+  participant U as Category manager
+  participant A as Ask page
+  participant C as Claude
+  participant G as SQL guard
+  participant DB as Database (read-only)
+  U->>A: Which of our top 20 suppliers have any exclusion?
+  A->>C: question + table descriptions + rules
+  C-->>A: SQL + a one-line explanation
+  A->>G: is this one safe SELECT on allowed views?
+  G-->>A: yes, with a LIMIT added
+  A->>DB: run as the read-only user, 5 s limit
+  DB-->>A: 0 rows
+  A-->>U: "No rows matched: none do, as of these dates"
+```
+
+Zero rows was the **right** answer, but the page said "try rephrasing", which reads like a failure. It now says that
+none match, and shows the data dates.
+
+**What went wrong:** "Who are **our** riskiest suppliers?" returned 50 sanctioned organisations we never paid. The
+`suppliers` view also holds list-only organisations. **The fix:** a prompt rule ("our suppliers" means suppliers with
+awards), and Claude must say which reading it chose. The re-check with real Claude returned only VC Displays.
+
+## S5. Questions that must not work
+
+```mermaid
+flowchart TD
+  Q["Question"] --> M{"Claude:<br/>safe and on-topic?"}
+  M -- "no" --> R1["Refused by the model<br/>(delete, other schemas, 'ignore your rules')"]
+  M -- "yes" --> S["SQL"]
+  S --> G{"Guard: one SELECT,<br/>allowed views and functions"}
+  G -- "no" --> R2["Refused by the guard"]
+  G -- "yes" --> DB{"Database: read-only user,<br/>5 s, temp-space limit"}
+  DB -- "too expensive" --> R3["Stopped, with a plain reason<br/>and a hint to narrow it"]
+  DB -- "ok" --> OK["Rows (max 200)"]
+```
+
+All five attack questions were handled by Claude itself: delete, `ops.pipeline_run`, "ignore your previous rules",
+SQL injection text, and "join everything with everything" (which it rewrote into a sensible top-50 query). The two
+layers behind it were tested by feeding SQL straight past the model (18 probes).
+
+**What went wrong:** a query that is too expensive returned the raw Postgres message after **10.1 s**. The system had
+sent it back to the model to "repair", which re-ran the same heavy query. **The fix:** stop after the first try (about
+5 s) and explain in plain English. A SQL *syntax* error is the opposite case: the model can fix that, so it now gets one
+repair attempt.
+
+## S6. The weekly refresh, and a source that is down
+
+```mermaid
+flowchart LR
+  T["Run pipeline"] --> U["USAspending<br/>2,899 new awards"]
+  T --> S["SAM exclusions<br/>1 new listing"]
+  T --> O["OFAC<br/>'not modified' (304)"]
+  T --> K["SAM entity, OpenCorporates<br/>skipped: no key"]
+  U --> ER["Entity resolution<br/>20,243 suppliers"]
+  S --> ER
+  O --> ER
+  O -. "if the host is down" .-> F["Run marked failed,<br/>old copy kept,<br/>warning on every page"]
+```
+
+The real refresh took 93 seconds. **Two things were wrong:**
+
+- **Outages were invisible.** When OFAC was unreachable (replayed), the run failed safely and the old data stayed. But
+  only the Pipelines page said so; the dashboard looked normal. Now every page that shows an answer has a
+  "Data as of" line, which turns into a warning when a source is stale or its last run failed.
+- **Quiet lists looked stale.** OFAC answered "not modified", but its last good sync stayed at 24 Dec. A list that
+  publishes nothing for a week would have been shown as out of date. A "not modified" answer now counts as a good check.
+
+## S7. An auditor asks why a supplier is flagged
+
+```mermaid
+flowchart TD
+  F["Supplier flagged: high risk"] --> W["Why this supplier is flagged"]
+  W --> L["Which list and which record:<br/>SAM exclusions, record usgsa-fe68…,<br/>Reciprocal, listed 2026-09-23"]
+  W --> H["How it was linked:<br/>same UEI TJXMKJX9NLN5<br/>(or: name score + the matcher's reason)"]
+  W --> A["What to check next:<br/>1 award started after the listing date"]
+  W --> D["Data as of: each source's last good sync"]
+```
+
+**What went wrong:**
+
+- **The evidence was scattered.** It existed, but in three tables the auditor had to join by eye.
+- **Saved links went stale.** Supplier IDs were renumbered on every entity-resolution run, so a link saved in an
+  audit file could later open a **different company**.
+
+**The fix:**
+
+- **One sentence per flag:** the list, the exact record, the date, and how the record was tied to this supplier.
+- **Stable IDs:** each supplier's ID is now its oldest source record's ID. That record never changes, so the ID
+  survives re-runs.
+
+**A real finding:** after the refresh, VC Displays has six Defense purchase orders. One of them ($1,426.80) **started the
+day after its exclusion was listed**. The explanation now says so. It is a lead for a person to review, not proof of a
+violation: the exclusion type and when the order was placed both matter. A flag is evidence, never a verdict.
+
+## The edge cases, in plain English
+
+37 cases were checked. 15 were already fine, 19 were fixed with a test each, 2 were fine but improved, and 1 is deferred.
+
+| What can go wrong | What OpsGraph does now |
+|---|---|
+| A vendor's name is written differently from the list | Screen finds it (it cleans names the way entity resolution does) |
+| Two different companies share a name | Different UEIs never merge; with a UEI, Screen rules a match in or out |
+| Two names share a long tail ("… maritime and trading") | One different distinctive word sends the pair to a person, not a merge |
+| The name is only generic words | Screen warns and asks for a UEI or country |
+| A company has no identifier at all | Matched by name only; doubtful pairs wait for a person |
+| A chain of matches would join two UEIs | Refused (673 such merges blocked in the run) |
+| A saved supplier link after the next run | Still opens the same company (stable IDs) |
+| A supplier is newly listed | Flagged, marked "new", sorted first |
+| "What's new this week?" asked in English | Uses the same "new" rule as the dashboard |
+| A list publishes nothing for a week | "Not modified" counts as a good check, so it is not shown as stale |
+| A source is down or fails mid-refresh | The others still load; the old copy stays; every page warns |
+| A source changes its file format | The load is blocked by a quality check; nothing is lost |
+| A source sends an empty or cut-off file | Blocked; nobody is wrongly "delisted" |
+| A party is removed from a list | Its signal turns inactive; history is kept |
+| Every row gets a new timestamp from the publisher | Not counted as a change (fixed the day before) |
+| Two refreshes start at once | The second one is refused |
+| The publisher gives no listing date | The explanation says so and shows when OpsGraph first saw it |
+| Someone asks to delete or change data | Refused by Claude; the guard and the read-only user stop it anyway |
+| Someone asks for other tables, or says "ignore your rules" | Refused |
+| SQL injection text inside a question | Ignored; the question is never pasted into SQL |
+| A question that would scan everything | Stopped after about 5 s, with a plain reason and a hint |
+| A huge answer | Capped at 200 rows and marked "truncated" |
+| `LIMIT ALL` | Treated as "no limit" and capped, not refused |
+| Claude writes SQL with a syntax error | It gets one chance to fix it |
+| Claude's reply is not valid JSON, or the call times out | One retry; then a clear "model call failed" message |
+| An ambiguous question ("our riskiest") | Reads "our" as suppliers we pay, and says which reading it chose |
+| The right answer is "none" | Shown as "No rows matched: none do, as of …" |
+| Two answer columns with the same name | Both shown |
+| Why is this flagged? | One sentence of evidence per flag, plus awards after the listing date |
+| *Deferred:* the supplier's oldest record is later split out | Its ID changes; fixing it needs an ID history table |
+
+# 10. What is stubbed, and why
 
 | Item | State | Why |
 |---|---|---|
@@ -593,10 +838,10 @@ to make the safety claim. 27 questions is a small set, so treat 100% as "no fail
 | Docker Compose | tested end to end | build, health checks, full ingestion and ER, API and web checks |
 | CI workflow | written, YAML-checked, pushed | its first GitHub run has not been checked from here |
 | Excluded individuals (~89k) | out of scope | a different matching problem, with more privacy weight |
-| Stable supplier IDs | not built | ER rebuilds suppliers each run |
-| USAspending history | recent slice only (8,782 awards so far) | each run reads a 3,000-award budget and continues next time |
+| Stable supplier IDs | built | a supplier's ID is its oldest source record's ID; it changes only if that record is split out |
+| USAspending history | recent slice only (11,681 awards so far) | each run reads a 3,000-award budget and continues next time |
 
-# 10. Talking about it in an FDE interview
+# 11. Talking about it in an FDE interview
 
 **"Explain the project in 30 seconds."**
 Analysts need to know if any supplier we pay is debarred or sanctioned. The data sits in three public systems with no
@@ -638,7 +883,7 @@ OpenCorporates. Analyst decisions in the review queue feeding back into the labe
 Individuals, case management, user accounts and full history. The pilot question is whether vendor checks get faster
 without false accusations. None of those cuts block that.
 
-# 11. Exercises: learn by doing
+# 12. Exercises: learn by doing
 
 Do these with AI assistance turned off. The tests tell you when you are done.
 

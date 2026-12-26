@@ -111,8 +111,8 @@ def main() -> None:
     for e in s["errors_sample"][:8]:
         add(f"- {'FN' if e['truth'] else 'FP'} {e['score']}: `{e['a']}` vs `{e['b']}`")
     add(
-        "\nError classes seen: Russian legal-form words that the normaliser does not strip "
-        "(*nauchno proizvodstvennoe predpriyatie* = 'scientific production enterprise'); short acronyms "
+        "\nError classes seen: a long shared tail with one different word (*nauchno proizvodstvennoe predpriyatie "
+        "ITELMA / BURENIE*), fixed on 2026-12-26 by the distinctive-word rule (DECISIONS D25); short acronyms "
         "matching through aliases (*AUC*); 'holding' stripped as a suffix (*IFIC* vs *IFIC HOLDING AG*). "
         "Some FPs may be label gaps in OpenSanctions (*AL-HARAMAIN FOUNDATION* vs *AL-HARAMAIN ISLAMIC FOUNDATION* "
         "are branches of one designated network).\n"

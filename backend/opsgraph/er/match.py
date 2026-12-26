@@ -134,6 +134,25 @@ def name_similarity(a: str, b: str) -> float:
     return 0.5 * full + 0.5 * core
 
 
+DISTINCTIVE_CLASH_PENALTY = 10
+_FILLER = {"and", "of", "for", "the", "de", "la", "le", "del", "da", "do", "in", "a", "ve", "i", "z", "s"}
+
+
+def distinctive_clash(a: str, b: str) -> tuple[str, str] | None:
+    """The words each name has that the other lacks. If BOTH names have such a word and no pair of them
+    is a near-spelling (ratio >= 70, so 'rocket'/'rockets' and typos pass), the names point at two
+    different companies that share a generic tail. Returns the clashing pair, or None.
+    A name that is a subset of the other ('acme' vs 'acme rocket') is not a clash."""
+    ta, tb = set(tokens(a)), set(tokens(b))
+    only_a = sorted(t for t in ta - tb if t not in GENERIC_TOKENS and t not in _FILLER)
+    only_b = sorted(t for t in tb - ta if t not in GENERIC_TOKENS and t not in _FILLER)
+    if not only_a or not only_b:
+        return None
+    if any(fuzz.ratio(x, y) >= 70 for x in only_a for y in only_b):
+        return None
+    return only_a[0], only_b[0]
+
+
 def score_pair(a: Rec, b: Rec) -> PairScore:
     if a.uei and b.uei:
         if a.uei == b.uei:
@@ -148,6 +167,12 @@ def score_pair(a: Rec, b: Rec) -> PairScore:
                 best, best_pair = s, (na, nb)
     score = best
     notes = [f"name {best:.0f} ('{best_pair[0]}' ~ '{best_pair[1]}')"]
+    clash = distinctive_clash(*best_pair)
+    if clash:
+        # "thasos maritime and trading" ~ "naxos maritime and trading" scored 90 and was auto-merged:
+        # a long shared tail hid the one word that names the company.
+        score -= DISTINCTIVE_CLASH_PENALTY
+        notes.append(f"different distinctive words '{clash[0]}' vs '{clash[1]}' -{DISTINCTIVE_CLASH_PENALTY}")
 
     if a.country and b.country:
         if a.country == b.country:

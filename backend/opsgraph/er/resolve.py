@@ -151,9 +151,12 @@ def resolve_all(conn: psycopg.Connection, settings: Settings, llm: LLMClient | N
     conn.execute("UPDATE core.source_entity SET supplier_id = NULL, match_method = NULL, match_score = NULL")
     conn.execute("DELETE FROM core.er_decision")
     conn.execute("DELETE FROM core.supplier")
-    conn.execute("ALTER SEQUENCE core.supplier_supplier_id_seq RESTART WITH 1")
     with conn.cursor() as cur:
         for members in clusters.values():
+            # Stable ID: the cluster's oldest source record. source_entity_id never changes for a record, and
+            # records that join later have higher IDs, so a saved link (/suppliers/123) keeps pointing at the
+            # same company across re-runs. It changes only if that oldest record is split out of the cluster.
+            sid = min(m.id for m in members)
             members.sort(key=lambda r: (SOURCE_PRIORITY.index(r.source) if r.source in SOURCE_PRIORITY else 99, r.id))
             head = members[0]
             uei = next((m.uei for m in members if m.uei), None)
@@ -161,11 +164,11 @@ def resolve_all(conn: psycopg.Connection, settings: Settings, llm: LLMClient | N
             state = next((m.state for m in members if m.state), None)
             sources = sorted({m.source for m in members})
             cur.execute(
-                """INSERT INTO core.supplier (canonical_name, uei, country_code, state_code, sources, n_source_records)
-                   VALUES (%s,%s,%s,%s,%s,%s) RETURNING supplier_id""",
-                (head.name, uei, country, state, sources, len(members)),
+                """INSERT INTO core.supplier (supplier_id, canonical_name, uei, country_code, state_code, sources,
+                                              n_source_records)
+                   VALUES (%s,%s,%s,%s,%s,%s,%s)""",
+                (sid, head.name, uei, country, state, sources, len(members)),
             )
-            sid = cur.fetchone()["supplier_id"]
             for m in members:
                 if m is head:
                     method, score = "seed", None

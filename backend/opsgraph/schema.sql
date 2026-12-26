@@ -232,10 +232,18 @@ SELECT rs.risk_signal_id,
        se.supplier_id,
        sup.canonical_name AS supplier_name,
        se.name            AS listed_name,
-       rs.signal_type, rs.source, rs.severity, rs.is_active, rs.program, rs.detail, rs.listed_on
+       rs.signal_type, rs.source, rs.severity, rs.is_active, rs.program, rs.detail, rs.listed_on,
+       rr.first_seen_at,  -- when OpsGraph first saw the list entry (listed_on is the publisher's date)
+       -- "new": first seen in the last 7 days AND after the source's first load (on a fresh install every
+       -- row is recent, but none is news). One definition for the API, the dashboard and NL questions.
+       COALESCE(rr.first_seen_at >= now() - interval '7 days' AND rr.first_seen_at > fl.first_load_at, false)
+                          AS is_new
 FROM core.risk_signal rs
 JOIN core.source_entity se ON se.source_entity_id = rs.source_entity_id
-LEFT JOIN core.supplier sup ON sup.supplier_id = se.supplier_id;
+LEFT JOIN core.supplier sup ON sup.supplier_id = se.supplier_id
+LEFT JOIN raw.record rr ON rr.source = se.source AND rr.source_key = se.source_key
+LEFT JOIN (SELECT source, min(finished_at) AS first_load_at FROM ops.pipeline_run
+           WHERE status = 'success' GROUP BY source) fl ON fl.source = rs.source;
 
 CREATE VIEW analytics.supplier_names AS
 SELECT se.supplier_id, se.source, se.name, se.uei, se.country_code, se.state_code,

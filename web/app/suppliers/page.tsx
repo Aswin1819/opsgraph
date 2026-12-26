@@ -155,9 +155,15 @@ export default function SuppliersPage() {
                 )
               }
             >
-              {filtered
-                ? "Try a shorter name or part of the UEI, pick “Any” risk level, or untick “Only suppliers with awards”."
-                : "No suppliers have been loaded yet. Run the pipeline to ingest source records."}
+              {filtered ? (
+                <>
+                  Search matches the exact text, so &ldquo;vc displays inc&rdquo; misses &ldquo;VC
+                  DISPLAYS, INC.&rdquo;. Try a shorter name or part of the UEI. To check a new
+                  vendor against the lists, use <TextLink href="/screen">Screen</TextLink>.
+                </>
+              ) : (
+                "No suppliers have been loaded yet. Run the pipeline to ingest source records."
+              )}
             </EmptyState>
           ) : (
             <Table>

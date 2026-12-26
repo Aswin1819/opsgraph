@@ -1,6 +1,13 @@
 "use client";
 
-import { Building2, GitMerge, LayoutDashboard, MessageSquareText, Workflow } from "lucide-react";
+import {
+  Building2,
+  GitMerge,
+  LayoutDashboard,
+  MessageSquareText,
+  ScanSearch,
+  Workflow,
+} from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LogoMark } from "@/components/logo";
@@ -10,6 +17,7 @@ import { cn } from "@/lib/utils";
 const LINKS = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/suppliers", label: "Suppliers", icon: Building2 },
+  { href: "/screen", label: "Screen", icon: ScanSearch },
   { href: "/pipelines", label: "Pipelines", icon: Workflow },
   { href: "/er", label: "Entity resolution", icon: GitMerge },
   { href: "/ask", label: "Ask", icon: MessageSquareText },

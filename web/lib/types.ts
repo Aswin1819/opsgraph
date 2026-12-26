@@ -10,6 +10,16 @@ export interface Health {
   llm: string;
 }
 
+// ---- data freshness (overview, supplier, ask, screen)
+export interface Freshness {
+  source: string;
+  last_success_at: string | null;
+  age_days: number | null;
+  last_run_status: string | null;
+  stale: boolean;
+  stale_reason: string | null;
+}
+
 // ---- /api/overview
 export interface Signal {
   signal_type: string; // "sanction" | "exclusion" | ...
@@ -18,6 +28,8 @@ export interface Signal {
   program: string | null;
   detail: string | null;
   listed_name: string | null;
+  first_seen_at?: string | null; // when OpsGraph first loaded the list entry
+  is_new?: boolean; // first seen in the last 7 days, after the source's first load
 }
 
 export interface FlaggedSupplier {
@@ -32,6 +44,7 @@ export interface FlaggedSupplier {
   risk_level: RiskLevel;
   n_active_risk_signals: number;
   signals: Signal[] | null;
+  newly_flagged: boolean;
 }
 
 export interface Overview {
@@ -50,6 +63,7 @@ export interface Overview {
   top_agencies: { name: string; n_awards: number; total_award_amount: number }[];
   signals_by_type: { signal_type: string; source: string; severity: string; n: number }[];
   records_by_source: { source: string; records: number }[];
+  freshness: Freshness[];
 }
 
 // ---- /api/suppliers
@@ -106,6 +120,8 @@ export interface RiskSignal extends Signal {
   supplier_name: string;
   is_active: boolean;
   listed_on: string | null;
+  source_key: string;
+  why: string; // plain-English: which list entry, and how it was tied to this supplier
 }
 
 export interface ErDecision {
@@ -127,6 +143,7 @@ export interface SupplierDetail {
   awards: Award[];
   signals: RiskSignal[];
   er_decisions: ErDecision[];
+  freshness: Freshness[];
 }
 
 // ---- /api/pipelines
@@ -261,6 +278,39 @@ export interface AskResult {
   model: string;
   latency_ms: number;
   repaired: boolean;
+  data_as_of: Freshness[];
+}
+
+// ---- /api/screen
+export interface ScreenHit {
+  source_entity_id: number;
+  source: string;
+  source_key: string;
+  listed_name: string;
+  uei: string | null;
+  country_code: string | null;
+  supplier_id: number | null;
+  score: number;
+  decision: "match" | "possible match";
+  reason: string;
+  active: boolean;
+  signals: {
+    signal_type: string;
+    severity: string;
+    is_active: boolean;
+    program: string;
+    detail: string | null;
+    listed_on: string | null;
+  }[];
+}
+
+export interface ScreenResult {
+  verdict: "match" | "possible match" | "clear" | "invalid";
+  query?: { name: string; name_normalised: string; uei: string | null; country: string | null };
+  records_compared?: number;
+  hits: ScreenHit[];
+  warnings: string[];
+  lists_as_of?: Freshness[];
 }
 
 export interface AskExamples {

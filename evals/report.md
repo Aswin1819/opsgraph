@@ -1,6 +1,6 @@
 # OpsGraph eval report
 
-Generated 2026-12-25 10:07 by `evals/make_report.py` from `evals/results/*.json`. Data: the live database after a real sync (USAspending, SAM exclusions via OpenSanctions, OFAC SDN).
+Generated 2026-12-26 15:38 by `evals/make_report.py` from `evals/results/*.json`. Data: the live database after a real sync (USAspending, SAM exclusions via OpenSanctions, OFAC SDN).
 
 ## 1. Entity resolution
 
@@ -12,11 +12,11 @@ Ground truth: OpenSanctions' curated cross-list links (OFAC entry number -> cano
 
 | metric | value |
 |---|---|
-| OFAC entities / SAM organisations | 10,133 / 16,292 |
-| gold links / predicted links | 9,234 / 9,575 |
-| **precision** | **95.4%** (441 FP) |
-| **recall** | **98.9%** (100 FN) |
-| F1 | 97.1% |
+| OFAC entities / SAM organisations | 10,133 / 16,293 |
+| gold links / predicted links | 9,234 / 9,570 |
+| **precision** | **95.7%** (411 FP) |
+| **recall** | **99.2%** (75 FN) |
+| F1 | 97.4% |
 | blocking recall (true pairs that blocking let us compare) | 100.0% |
 
 ### 1b. Labelled sample (offline, runs in CI)
@@ -25,18 +25,18 @@ Ground truth: OpenSanctions' curated cross-list links (OFAC entry number -> cano
 
 | variant | precision | recall | F1 | TP | FP | FN |
 |---|---|---|---|---|---|---|
-| rules only | 97.1% | 100.0% | 98.5% | 300 | 9 | 0 |
+| rules only | 98.0% | 100.0% | 99.0% | 300 | 6 | 0 |
 
 Threshold sweep (rules only):
 
 | threshold | precision | recall | F1 |
 |---|---|---|---|
-| 70 | 65.5% | 100.0% | 79.2% |
-| 74 | 74.6% | 100.0% | 85.5% |
-| 78 | 84.3% | 100.0% | 91.5% |
-| 82 | 89.3% | 100.0% | 94.3% |
-| 86 | 93.5% | 100.0% | 96.6% |
-| 90 | 97.1% | 100.0% | 98.5% |
+| 70 | 81.1% | 100.0% | 89.5% |
+| 74 | 86.5% | 100.0% | 92.7% |
+| 78 | 91.2% | 100.0% | 95.4% |
+| 82 | 94.0% | 100.0% | 96.9% |
+| 86 | 96.5% | 100.0% | 98.2% |
+| 90 | 98.0% | 100.0% | 99.0% |
 | 94 | 99.0% | 97.0% | 98.0% |
 | 98 | 99.3% | 97.0% | 98.2% |
 
@@ -46,7 +46,7 @@ Threshold sweep (rules only):
 
 | mode | precision | recall | FP | FN |
 |---|---|---|---|---|
-| names only (UEIs hidden) | 14.3% | 100.0% | 6 | 0 |
+| names only (UEIs hidden) | 16.7% | 100.0% | 5 | 0 |
 | production (UEIs visible, different-UEI rule on) | 100.0% | 100.0% | 0 | 0 |
 
 Names alone cannot separate e.g. *Seneca Medical Group* from *SENECA MECHANICAL LLC* (score ~94). The UEI rule catches those in production, but not when the list entry has no UEI. So a flag on an awardee is a lead for an analyst to confirm, not a verdict (CUSTOMER_BRIEF.md, risks).
@@ -58,20 +58,17 @@ Sample of remaining errors (names-only mode):
 - FP 91.6: `MODERN SOFTWARE TECHNOLOGY, INC.` vs `MODERN TECHNOLOGY SOLUTIONS, INC.`
 - FP 91.1: `MILLENNIUM MANUFACTURING CORP` vs `MILLENNIUM CONTRACTING, INC`
 - FP 90.6: `Applied Construction Technology, Inc.` vs `APPLIED SECURITY TECHNOLOGIES INC`
-- FP 90.0: `VC Aerospace` vs `V2X AEROSPACE LLC`
 
 Sample of remaining errors on 1b:
 
-- FP 92.5: `JJO GENERAL TRADING GIDA SANAYI VE TICARET ANONIM SIRKETI` vs `ADOON GENERAL TRADING GIDA SANAYI VE TICARET ANONIM SIRKETI`
 - FP 100.0: `IFIC` vs `IFIC HOLDING AG`
 - FP 100.0: `AUC` vs `UNITED SELF-DEFENSE FORCES OF COLOMBIA`
 - FP 92.0: `AL-HARAMAIN FOUNDATION` vs `AL-HARAMAIN ISLAMIC FOUNDATION`
-- FP 92.1: `NAUCHNO PROIZVODSTVENNOE PREDPRIYATIE ITELMA` vs `NAUCHNO PROIZVODSTVENNOE PREDPRIYATIE BURENIE`
 - FP 97.7: `OBSHCHESTVO S OGRANICHENNOI OTVETSTVENNOSTYU PSB AVIALIZING` vs `PSB LIZING OOO`
 - FP 92.0: `NEST WISE TRADING S.R.L.` vs `NEST WISE TRADING PTE. LTD.`
-- FP 90.9: `FO-MENEDZHMENT OOO` vs `LIMITED LIABILITY COMPANY IK-MENEDZHMENT`
+- FP 92.0: `AL-HARAMAIN FOUNDATION` vs `AL-HARAMAIN ISLAMIC FOUNDATION`
 
-Error classes seen: Russian legal-form words that the normaliser does not strip (*nauchno proizvodstvennoe predpriyatie* = 'scientific production enterprise'); short acronyms matching through aliases (*AUC*); 'holding' stripped as a suffix (*IFIC* vs *IFIC HOLDING AG*). Some FPs may be label gaps in OpenSanctions (*AL-HARAMAIN FOUNDATION* vs *AL-HARAMAIN ISLAMIC FOUNDATION* are branches of one designated network).
+Error classes seen: a long shared tail with one different word (*nauchno proizvodstvennoe predpriyatie ITELMA / BURENIE*), fixed on 2026-12-26 by the distinctive-word rule (DECISIONS D25); short acronyms matching through aliases (*AUC*); 'holding' stripped as a suffix (*IFIC* vs *IFIC HOLDING AG*). Some FPs may be label gaps in OpenSanctions (*AL-HARAMAIN FOUNDATION* vs *AL-HARAMAIN ISLAMIC FOUNDATION* are branches of one designated network).
 
 ### Tuning log (honest version)
 

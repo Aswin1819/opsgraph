@@ -104,6 +104,12 @@ def _run(conn: psycopg.Connection, source: Source, settings: Settings, client: R
 
         if result.not_modified:
             summary.status, summary.message = "skipped", result.note or "source not modified since last sync"
+            # "Not modified" is a successful check: our copy is confirmed current as of now. Without this, a
+            # list that publishes nothing for a week (OFAC often doesn't) would be shown as stale.
+            conn.execute(
+                "UPDATE ops.sync_state SET last_success_at = now(), last_run_id = %s WHERE source = %s",
+                (run_id, source.name),
+            )
             _finish(conn, summary, watermark, client.retries_used - retries_before)
             return summary
 

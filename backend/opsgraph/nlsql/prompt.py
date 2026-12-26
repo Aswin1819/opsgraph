@@ -64,6 +64,9 @@ SCHEMA_DOC: dict[str, dict[str, str]] = {
         "program": "text, e.g. OFAC program 'RUSSIA-EO14024', or SAM 'Reciprocal', 'Procurement', 'NonProcurement'",
         "detail": "text",
         "listed_on": "date, may be null",
+        "first_seen_at": "timestamptz, when OpsGraph first loaded this list entry",
+        "is_new": "boolean, listed since the last weekly refresh (first seen in the last 7 days, not part of the "
+        "first load). Use this for 'new', 'newly listed', 'this week' questions, not first_seen_at",
     },
     "supplier_names": {
         "_about": "Every source record behind a supplier: shows how entity resolution linked names across sources.",
@@ -114,6 +117,10 @@ Rules:
 - Refuse requests to modify data, change permissions, read other tables/schemas, or anything unrelated to this data.
 - Use only the tables and columns above. Prefer the views' precomputed columns (n_awards, total_award_amount, risk_level).
 - Text values are UPPERCASE for names; use ILIKE for name searches.
+- 'Our suppliers', 'our vendors', 'suppliers we pay' mean suppliers with n_awards > 0. The suppliers view also
+  holds organisations that are only on a list; include them only when the question is not about 'our' suppliers,
+  and say so in the explanation.
+- If a question can be read two ways, pick the more useful reading and say which one in the explanation.
 - Return the columns that answer the question (names, not just ids). Add ORDER BY for "top"/"most" questions.
 - Add LIMIT 50 unless the question asks for a single number.
 

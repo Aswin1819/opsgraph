@@ -17,15 +17,17 @@ from typing import Any
 
 from fastapi import FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from .config import get_settings
 from .db import connect, init_db
 from .ingest import all_sources
 from .nlsql.service import AskResult, NLSQLService
+from .screen import screen
 
 SEVERITY_ORDER = "CASE severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END"
 ASK_SLOTS = threading.BoundedSemaphore(2)  # each question can take several slow model calls
+STALE_AFTER_DAYS = 8  # the refresh is weekly; one day of grace before a source counts as stale
 
 
 def eval_results_dir() -> Path:
@@ -52,6 +54,43 @@ def q(sql: str, params: tuple | dict = ()) -> list[dict[str, Any]]:
     with connect() as conn:
         rows = conn.execute(sql, params).fetchall()  # type: ignore[arg-type]
     return [{k: float(v) if isinstance(v, Decimal) else v for k, v in r.items()} for r in rows]
+
+
+def data_freshness(sources: list[str] | None = None) -> list[dict[str, Any]]:
+    """When each source last synced successfully, and whether that is too old to trust without a note.
+    A source whose LAST run failed is also flagged: its data is the previous good copy."""
+    rows = q(
+        """SELECT s.source, s.last_success_at, r.status AS last_run_status, r.finished_at AS last_run_at,
+                  EXTRACT(EPOCH FROM now() - s.last_success_at) / 86400.0 AS age_days
+           FROM ops.sync_state s
+           LEFT JOIN LATERAL (SELECT status, finished_at FROM ops.pipeline_run p
+                              WHERE p.source = s.source AND p.status <> 'running'
+                              ORDER BY run_id DESC LIMIT 1) r ON TRUE
+           ORDER BY s.source"""
+    )
+    out = []
+    for r in rows:
+        if sources is not None and r["source"] not in sources:
+            continue
+        age = r["age_days"]
+        stale_reason = None
+        if r["last_run_status"] == "failed":
+            stale_reason = "the last sync failed; showing the previous good copy"
+        elif age is None:
+            stale_reason = "never synced successfully"
+        elif age > STALE_AFTER_DAYS:
+            stale_reason = f"last synced {age:.0f} days ago (refresh is weekly)"
+        out.append(
+            {
+                "source": r["source"],
+                "last_success_at": r["last_success_at"],
+                "age_days": None if age is None else round(age, 1),
+                "last_run_status": r["last_run_status"],
+                "stale": stale_reason is not None,
+                "stale_reason": stale_reason,
+            }
+        )
+    return out
 
 
 @app.get("/api/health")
@@ -84,12 +123,15 @@ def overview() -> dict:
                           s.total_award_amount, s.risk_level, s.n_active_risk_signals,
                           (SELECT json_agg(json_build_object('signal_type', r.signal_type, 'source', r.source,
                                    'severity', r.severity, 'program', r.program, 'detail', r.detail,
-                                   'listed_name', r.listed_name)
+                                   'listed_name', r.listed_name, 'first_seen_at', r.first_seen_at,
+                                   'is_new', r.is_new)
                                    ORDER BY CASE r.severity WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END)
-                           FROM analytics.risk_signals r WHERE r.supplier_id = s.supplier_id AND r.is_active) AS signals
+                           FROM analytics.risk_signals r WHERE r.supplier_id = s.supplier_id AND r.is_active) AS signals,
+                          EXISTS (SELECT 1 FROM analytics.risk_signals r WHERE r.supplier_id = s.supplier_id
+                                  AND r.is_active AND r.is_new) AS newly_flagged
                    FROM analytics.suppliers s
                    WHERE s.n_awards > 0 AND s.n_active_risk_signals > 0
-                   ORDER BY s.total_award_amount DESC LIMIT 50""")
+                   ORDER BY newly_flagged DESC, s.total_award_amount DESC LIMIT 50""")
     agencies = q("""SELECT name, n_awards, total_award_amount FROM analytics.agencies
                     ORDER BY total_award_amount DESC LIMIT 10""")
     signals = q("""SELECT signal_type, source, severity, count(*) AS n FROM analytics.risk_signals
@@ -101,6 +143,7 @@ def overview() -> dict:
         "top_agencies": agencies,
         "signals_by_type": signals,
         "records_by_source": sources,
+        "freshness": data_freshness(),
     }
 
 
@@ -155,7 +198,12 @@ def supplier(supplier_id: int) -> dict:
         (supplier_id,),
     )
     signals = q(
-        "SELECT * FROM analytics.risk_signals WHERE supplier_id = %s ORDER BY is_active DESC, " + SEVERITY_ORDER,
+        """SELECT r.*, se.source_entity_id, se.source_key, se.uei AS listed_uei, se.match_method, se.match_score
+            FROM analytics.risk_signals r
+            JOIN core.risk_signal rs ON rs.risk_signal_id = r.risk_signal_id
+            JOIN core.source_entity se ON se.source_entity_id = rs.source_entity_id
+            WHERE r.supplier_id = %s ORDER BY r.is_active DESC, """
+        + SEVERITY_ORDER.replace("severity", "r.severity"),
         (supplier_id,),
     )
     ids = [r["source_entity_id"] for r in records]
@@ -173,7 +221,66 @@ def supplier(supplier_id: int) -> dict:
         if ids
         else []
     )
-    return {"supplier": s[0], "records": records, "awards": awards, "signals": signals, "er_decisions": decisions}
+    for g in signals:
+        g["why"] = explain_signal(g, s[0], records, decisions, awards)
+    return {
+        "supplier": s[0],
+        "records": records,
+        "awards": awards,
+        "signals": signals,
+        "er_decisions": decisions,
+        "freshness": data_freshness(sorted({r["source"] for r in records})),
+    }
+
+
+SOURCE_LABEL = {
+    "sam_exclusions": "the SAM.gov exclusions list",
+    "ofac_sdn": "the OFAC sanctions (SDN) list",
+    "sam_entity": "SAM.gov registrations",
+    "opencorporates": "OpenCorporates",
+}
+
+
+def explain_signal(
+    g: dict, sup: dict, records: list[dict], decisions: list[dict], awards: list[dict] | None = None
+) -> str:
+    """One plain-English answer to "why is this supplier flagged?" for one signal: which list entry, and how
+    that entry was tied to this supplier. Built only from stored evidence, so an auditor can check each part."""
+    listed = f"listed {g['listed_on']}" if g.get("listed_on") else "listing date not published"
+    state = "active" if g["is_active"] else "no longer active"
+    parts = [
+        f"{SOURCE_LABEL.get(g['source'], g['source'])} has an entry '{g['listed_name']}' "
+        f"(record {g['source_key']}, {g['program'] or g['signal_type']}, {listed}); the signal is {state}."
+    ]
+    method = g.get("match_method")
+    if len(records) == 1:
+        parts.append("This supplier is that list entry itself: no other source mentions it.")
+    elif method == "uei":
+        parts.append(f"It was linked to this supplier because it carries the same UEI ({g['listed_uei']}).")
+    elif method in ("fuzzy", "llm"):
+        d = next(
+            (d for d in decisions if d["is_match"] and g["source_entity_id"] in (d["left_id"], d["right_id"])),
+            None,
+        )
+        how = "by name similarity" if method == "fuzzy" else "by the LLM tie-breaker"
+        score = f", score {g['match_score']:.0f}/100" if g.get("match_score") is not None else ""
+        parts.append(f"It was linked {how}{score}" + (f": {d['reason']}." if d else "."))
+    elif method == "seed":
+        parts.append(
+            "It is the first record of this supplier; the other records were linked to it "
+            "(see the matching decisions below)."
+        )
+    # The question an auditor asks next: did we award anything after the listing date?
+    after = [
+        a for a in (awards or []) if g.get("listed_on") and a.get("start_date") and a["start_date"] >= g["listed_on"]
+    ]
+    if after:
+        total = sum(a["amount"] or 0 for a in after)
+        parts.append(
+            f"{len(after)} award{'s' if len(after) > 1 else ''} (${total:,.2f}) started on or after the listing date: "
+            "check whether the exclusion applied."
+        )
+    return " ".join(parts)
 
 
 # ---------------------------------------------------------------- pipelines + data quality
@@ -299,9 +406,27 @@ def ask(req: AskRequest) -> AskResult:
     if not ASK_SLOTS.acquire(blocking=False):
         raise HTTPException(429, "Two questions are already running. Try again in a few seconds.")
     try:
-        return get_service().ask(req.question)
+        res = get_service().ask(req.question)
     finally:
         ASK_SLOTS.release()
+    res.data_as_of = data_freshness()
+    return res
+
+
+# ---------------------------------------------------------------- screening a prospective supplier
+class ScreenRequest(BaseModel):
+    name: str = Field(min_length=2, max_length=300)
+    uei: str | None = Field(None, max_length=20)
+    country: str | None = Field(None, max_length=60)
+    state: str | None = Field(None, max_length=2)
+
+
+@app.post("/api/screen")
+def screen_supplier(req: ScreenRequest) -> dict:
+    with connect() as conn:
+        result = screen(conn, get_settings(), req.name, req.uei, req.country, req.state)
+    result["lists_as_of"] = data_freshness(["sam_exclusions", "ofac_sdn"])
+    return result
 
 
 @app.get("/api/ask/examples")

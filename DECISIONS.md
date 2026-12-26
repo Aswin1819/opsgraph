@@ -186,3 +186,70 @@ Already met:
 - Tables scroll inside their card on mobile.
 
 The token validator's only hits are the two `theme-color` meta values in `layout.tsx`, which must be literal colours.
+
+## D22. Onboarding screen: a new endpoint, not a smarter search box
+The scenario pass found that the Suppliers search is a plain text match: "vc displays inc" finds nothing, though
+"VC DISPLAYS, INC." is on the SAM exclusions list. A buyer onboarding a vendor types the name the vendor wrote.
+
+| Option | Pros | Cons | Score |
+|---|---|---|---|
+| Make the Suppliers search fuzzy | one box | slower for every search; mixes "find a known supplier" with "is this vendor listed?"; no place for scores or reasons | 2/5 |
+| **`POST /api/screen` + a Screen page, reusing ER's normaliser and scorer** | same rules as entity resolution, so screening and the dashboard agree; shows score, reason, list date; a UEI rules matches in or out | one more page | **5/5** |
+| Send names to the LLM | handles odd spellings | slow, costs money, not reproducible for an auditor | 1/5 |
+
+The verdict counts only **active** listings. "Clear" always comes with the list dates ("clear as of …"). Names made only of
+generic words ("Global Services LLC") get a warning, because hundreds of unrelated companies look alike.
+
+## D23. Stable supplier IDs
+D7 noted that a full ER rebuild renumbers suppliers, so a saved link (`/suppliers/123`) could later open a different
+company. An auditor saving evidence is exactly that case.
+
+| Option | Pros | Cons | Score |
+|---|---|---|---|
+| Keep serial IDs | nothing to do | a saved link can silently show another company | 1/5 |
+| ID from a hash of the UEI or best key | stable | most list records have no UEI; a hash ID is long and ugly in URLs | 3/5 |
+| **ID = the cluster's oldest source record ID** | source record IDs never change and new records get higher ones, so the ID survives re-runs and new matches; a 3-line change | changes only if that oldest record is split out of the cluster | **5/5** |
+| A persistent supplier mapping table | survives every case | needs merge/split bookkeeping; too much for now | 3/5 |
+
+## D24. Expensive questions: explain the limit, don't ask the model to repair it
+A question like "every award joined with every supplier" hits the 5 s statement timeout (or the temp-file limit).
+Before, the raw Postgres error went back to the model for a repair, which usually ran the same heavy query again:
+10 s and an extra model call for nothing.
+
+| Option | Pros | Cons | Score |
+|---|---|---|---|
+| Repair on timeout (old) | the model might narrow the query | doubles the wait and cost; rarely helps | 2/5 |
+| **Stop and explain in plain English, with a hint to narrow the question** | one clear answer in about 5 s | the user rephrases themselves | **5/5** |
+| Raise the timeout | more questions finish | one user can tie up the database | 1/5 |
+
+A SQL **syntax** error is the opposite case: it is a model mistake the model can fix, so it now gets the same single
+repair attempt as a database error.
+
+## D25. Entity resolution: the one distinctive word must agree
+Real data showed auto-merges like "THASOS MARITIME AND TRADING" = "NAXOS MARITIME AND TRADING" (score 90.5), and 5,000
+review-queue pairs like three Polish "… SPOLKA Z OGRANICZONA ODPOWIEDZIALNOSCIA" companies vs one US awardee. A long
+shared tail (a legal form or a trade) outweighed the one word that names the company.
+
+| Option | Pros | Cons | Score |
+|---|---|---|---|
+| Add more generic words (maritime, spolka, sirketi, …) | simple | endless list in every language | 2/5 |
+| Hard cap below the review floor | removes them all | a real company with a typo could be missed entirely | 2/5 |
+| **−10 when both names have a distinctive word the other lacks and none of them is a near-spelling (ratio ≥ 70)** | language-free; typos and plurals pass; a strong pair drops to human review, not to nothing | one more rule to explain | **5/5** |
+
+Measured (evals/results/er.json): labelled sample precision 0.971 → 0.980 at recall 1.0; full OFAC×SAM population
+precision 0.954 → 0.955 and recall 0.989 → 0.990; review queue 5,077 → 1,951 pairs.
+
+## D26. Freshness: when is data "stale", and what is "new"?
+- **Stale:** the last good sync is more than **8 days** old (weekly refresh plus a day of grace), or the **last run
+  failed** (the user is looking at the previous good copy). A "not modified" answer from the publisher counts as a
+  good sync: OFAC often publishes nothing for a week, and that is not staleness.
+- **Shown everywhere an answer appears:** dashboard, supplier page, Ask and Screen. A stale source turns the line into a
+  warning. Hiding it on a "healthy" day would teach people to ignore it.
+- **New:** a list entry first seen in the last **7 days**, after that source's first load. On a fresh install every row
+  is recent, but none of them is news. `listed_on` is the publisher's date and is often empty, so OpsGraph uses its own
+  `first_seen_at`.
+
+| Option for "new" | Pros | Cons | Score |
+|---|---|---|---|
+| Publisher's `listed_on` | the legal date | empty for many entries; can be months before we saw it | 2/5 |
+| **OpsGraph's first-seen time, after the first load** | always present; answers "what changed since last week?" | it is our date, not the publisher's (both are shown) | **5/5** |

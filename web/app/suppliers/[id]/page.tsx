@@ -6,7 +6,7 @@
 // real-world organisation. This page shows the cluster, why it was formed,
 // and what that means (risk signals, awards).
 
-import { ChevronRight, SearchX } from "lucide-react";
+import { ChevronRight, SearchX, ShieldAlert } from "lucide-react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import type { ReactNode } from "react";
@@ -18,8 +18,10 @@ import {
   TextLink,
   toneFor,
 } from "@/components/data-display";
+import { DataAsOf } from "@/components/freshness";
 import { PageHeader } from "@/components/page-header";
 import { CardSkeleton, ErrorState, LoadingText } from "@/components/states";
+import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Skeleton } from "@/components/ui/skeleton";
@@ -101,6 +103,29 @@ export default function SupplierPage() {
   );
 }
 
+/** The auditor's question first: why is this supplier flagged? One sentence per active signal. */
+function WhyFlagged({ d }: { d: SupplierDetail }) {
+  const active = d.signals.filter((g) => g.is_active);
+  if (active.length === 0) return null;
+  return (
+    <Alert tone="danger" icon={<ShieldAlert aria-hidden="true" />}>
+      <AlertTitle>Why this supplier is flagged</AlertTitle>
+      <ul className="list-disc space-y-1 pl-4">
+        {active.map((g) => (
+          <li key={g.risk_signal_id}>
+            {g.why}
+            {g.is_new && (
+              <span className="ml-2">
+                <StatusBadge value="new" tone="danger" />
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+    </Alert>
+  );
+}
+
 function Fact({ label, children }: { label: ReactNode; children: ReactNode }) {
   return (
     <div className="min-w-0">
@@ -177,6 +202,8 @@ function Detail({ d }: { d: SupplierDetail }) {
       </Card>
 
       <div className="space-y-6">
+        <WhyFlagged d={d} />
+        <DataAsOf items={d.freshness} />
         <SectionCard
           title="Source records"
           description={`${n} record${n === 1 ? "" : "s"} merged into this supplier.`}

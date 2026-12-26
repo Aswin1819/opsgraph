@@ -15,6 +15,7 @@ import {
   TextLink,
   type BarTone,
 } from "@/components/data-display";
+import { DataAsOf } from "@/components/freshness";
 import { PageHeader } from "@/components/page-header";
 import {
   BarsSkeleton,
@@ -94,6 +95,7 @@ function DashboardBody({ d }: { d: Overview }) {
 
   return (
     <>
+      <DataAsOf items={d.freshness} className="mb-4" />
       <div className="mb-6 grid grid-cols-2 gap-4 sm:grid-cols-3 xl:grid-cols-6">
         <Kpi
           label="Suppliers"
@@ -251,6 +253,13 @@ function FlaggedTable({ rows }: { rows: Overview["flagged"] }) {
           <TableRow key={r.supplier_id}>
             <TableCell className="min-w-48 font-medium">
               <TextLink href={`/suppliers/${r.supplier_id}`}>{r.name}</TextLink>
+              {r.newly_flagged && (
+                <Hint tip="Listed since the last weekly refresh: first seen by OpsGraph in the last 7 days.">
+                  <span className="ml-2">
+                    <StatusBadge value="new" tone="danger" />
+                  </span>
+                </Hint>
+              )}
             </TableCell>
             <TableCell className="font-mono text-xs">{r.uei ?? "—"}</TableCell>
             <TableCell>{r.state_code ?? r.country_code ?? "—"}</TableCell>

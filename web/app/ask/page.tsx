@@ -8,6 +8,7 @@
 import { LoaderCircle, MessageSquareText, Send, ShieldAlert } from "lucide-react";
 import { useState, type KeyboardEvent } from "react";
 import { CodeBlock, EmptyState, HelpTip, StatusBadge } from "@/components/data-display";
+import { DataAsOf } from "@/components/freshness";
 import { PageHeader } from "@/components/page-header";
 import { Alert, AlertTitle } from "@/components/ui/alert";
 import { Badge } from "@/components/ui/badge";
@@ -33,7 +34,7 @@ const REFUSED_BY: Record<string, string> = {
   guard:
     "The SQL guard blocked the generated query. Only read-only SELECT statements on allow-listed tables may run.",
   database:
-    "The database rejected the query (it runs as a read-only user with a time limit), so nothing was returned.",
+    "The database stopped or rejected the query (it runs as a read-only user with time and size limits), so nothing was returned.",
 };
 
 export default function AskPage() {
@@ -323,8 +324,10 @@ function ResultView({ r }: { r: AskResult }) {
             </h3>
             {r.rows.length === 0 ? (
               <div className="rounded-md border">
-                <EmptyState title="The query returned no rows" compact>
-                  Try rephrasing the question or widening it.
+                <EmptyState title="No rows matched" compact>
+                  For a &ldquo;which &hellip; have &hellip;&rdquo; question this is the answer: none
+                  do, as of the dates below. Check the executed SQL to confirm it asked what you
+                  meant.
                 </EmptyState>
               </div>
             ) : (
@@ -333,7 +336,7 @@ function ResultView({ r }: { r: AskResult }) {
                   <TableHeader>
                     <TableRow>
                       {r.columns.map((c, j) => (
-                        <TableHead key={c} numeric={typeof r.rows[0]?.[j] === "number"}>
+                        <TableHead key={`${j}-${c}`} numeric={typeof r.rows[0]?.[j] === "number"}>
                           {c}
                         </TableHead>
                       ))}
@@ -353,6 +356,7 @@ function ResultView({ r }: { r: AskResult }) {
             )}
           </section>
         )}
+        <DataAsOf items={r.data_as_of ?? []} />
       </CardContent>
     </Card>
   );

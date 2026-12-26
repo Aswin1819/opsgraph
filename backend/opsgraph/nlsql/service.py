@@ -38,6 +38,9 @@ class AskResult(BaseModel):
     model: str = ""
     latency_ms: int = 0
     repaired: bool = False  # True if the first SQL failed and the model fixed it
+    # Freshness of every source the answer may draw on (filled in by the API): the answer is only as
+    # current as the last successful sync, so the user sees that date next to the rows.
+    data_as_of: list[dict[str, Any]] = []
 
 
 def to_jsonable(v: Any) -> Any:
@@ -56,6 +59,20 @@ def validate_reply(data: dict) -> dict:
         expl = data.get("explanation")
         return {"sql": data["sql"], "explanation": expl if isinstance(expl, str) else None}
     raise ValueError('expected {"sql": "..."} or {"refuse": "..."}')
+
+
+# Postgres errors that mean "this query costs too much", not "this SQL is wrong". Asking the model to repair
+# these doubles the wait and rarely helps, so they end the question with a plain-English reason instead.
+RESOURCE_ERRORS: dict[type[psycopg.Error], str] = {
+    psycopg.errors.QueryCanceled: "The query ran longer than the {seconds}-second limit and was stopped.",
+    psycopg.errors.ConfigurationLimitExceeded: "The query needed more temporary disk space than allowed and was stopped.",
+    psycopg.errors.OutOfMemory: "The query needed more memory than allowed and was stopped.",
+}
+NARROW_HINT = " Try a narrower question: a top N, one agency, a date range or a single supplier."
+
+
+class ResourceLimitError(Exception):
+    """The database stopped the query for cost, not correctness."""
 
 
 MAX_CELL_CHARS = 2000  # a backstop against huge values; the guard already blocks repeat()/lpad()
@@ -94,7 +111,11 @@ class NLSQLService:
             return self._done(res, t0)
         res.sql, res.explanation = str(reply["sql"]), reply.get("explanation")
 
-        error = self._run(res)
+        try:
+            error = self._run(res)
+        except ResourceLimitError as e:
+            res.refused, res.refused_by, res.refusal_reason = True, "database", str(e)
+            return self._done(res, t0)
         if error and not res.refused:
             # One repair attempt: show the model the database error.
             fix = self._ask_model(
@@ -105,7 +126,11 @@ class NLSQLService:
                 res.refused, res.refused_by, res.refusal_reason = True, "llm_error", fix["llm_error"]
             elif fix.get("sql"):
                 res.sql, res.explanation, res.repaired = str(fix["sql"]), fix.get("explanation"), True
-                error = self._run(res)
+                try:
+                    error = self._run(res)
+                except ResourceLimitError as e:
+                    error = None
+                    res.refused, res.refused_by, res.refusal_reason = True, "database", str(e)
                 if error:
                     res.refused, res.refused_by, res.refusal_reason = True, "database", error
             else:  # the model declined to repair it
@@ -128,6 +153,8 @@ class NLSQLService:
         res.executed_sql = None  # a repaired query must not show the previous attempt's SQL as "executed"
         g = check_sql(res.sql or "", self.settings.nlsql_max_rows)
         if not g.ok:
+            if g.reason.startswith("could not parse SQL") and not res.repaired:
+                return g.reason  # a typo in the model's SQL is fixable: let the repair loop try once
             res.refused, res.refused_by, res.refusal_reason = True, "guard", g.reason
             return None
         res.executed_sql = g.sql
@@ -139,6 +166,10 @@ class NLSQLService:
                 cols = [d.name for d in cur.description or []]
                 rows = cur.fetchall()
         except psycopg.Error as e:
+            for kind, text in RESOURCE_ERRORS.items():
+                if isinstance(e, kind):
+                    seconds = self.settings.nlsql_statement_timeout_ms / 1000
+                    raise ResourceLimitError(text.format(seconds=f"{seconds:g}") + NARROW_HINT) from e
             return str(e).splitlines()[0][:300]
         cap = self.settings.nlsql_max_rows
         res.truncated = len(rows) > cap

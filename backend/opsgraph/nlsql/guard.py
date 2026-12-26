@@ -228,6 +228,8 @@ def check_sql(sql: str, max_rows: int = 200) -> GuardResult:
         lit = limit.expression if isinstance(limit, exp.Limit) else limit
         if isinstance(lit, exp.Literal) and lit.is_int:
             current = int(lit.this)
+        elif isinstance(lit, exp.Null) or (isinstance(lit, exp.Var) and lit.name.upper() == "ALL"):
+            current = None  # LIMIT ALL / LIMIT NULL mean "no limit": clamp like a query without one
         else:
             return _refuse("LIMIT must be a plain integer")
     tree = tree.limit(min(current, cap) if current is not None else cap)  # type: ignore[assignment]

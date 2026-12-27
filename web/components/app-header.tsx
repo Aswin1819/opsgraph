@@ -4,6 +4,7 @@ import {
   Building2,
   GitMerge,
   LayoutDashboard,
+  LogOut,
   MessageSquareText,
   ScanSearch,
   Workflow,
@@ -12,19 +13,37 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { LogoMark } from "@/components/logo";
 import { ThemeToggle } from "@/components/theme-toggle";
+import { Button } from "@/components/ui/button";
+import type { Me } from "@/lib/api";
+import { logout } from "@/lib/oidc";
+import { useSession } from "@/lib/session";
 import { cn } from "@/lib/utils";
 
-const LINKS = [
+// `needs`: the permission a page's main action requires; the link is hidden without it.
+const LINKS: {
+  href: string;
+  label: string;
+  icon: typeof LayoutDashboard;
+  needs?: Me["permissions"][number];
+}[] = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/suppliers", label: "Suppliers", icon: Building2 },
-  { href: "/screen", label: "Screen", icon: ScanSearch },
+  { href: "/screen", label: "Screen", icon: ScanSearch, needs: "screen" },
   { href: "/pipelines", label: "Pipelines", icon: Workflow },
   { href: "/er", label: "Entity resolution", icon: GitMerge },
-  { href: "/ask", label: "Ask", icon: MessageSquareText },
+  { href: "/ask", label: "Ask", icon: MessageSquareText, needs: "ask" },
 ];
+
+const ROLE_LABEL: Record<string, string> = {
+  analyst: "Analyst",
+  data_engineer: "Data engineer",
+  admin: "Admin",
+};
 
 export function AppHeader() {
   const path = usePathname();
+  const { me } = useSession();
+  const links = me ? LINKS.filter((l) => !l.needs || me.permissions.includes(l.needs)) : [];
   // "/" must match exactly; the others also match their sub-pages (/suppliers/123).
   const isActive = (href: string) => (href === "/" ? path === "/" : path.startsWith(href));
 
@@ -40,7 +59,21 @@ export function AppHeader() {
           <span className="hidden text-sm text-muted-foreground sm:inline">Supplier risk</span>
         </Link>
 
-        <div className="ml-auto md:order-last">
+        <div className="ml-auto flex items-center gap-2 md:order-last">
+          {me && (
+            <>
+              <span className="hidden text-right text-xs leading-tight lg:block">
+                <span className="block font-medium">{me.name}</span>
+                <span className="text-muted-foreground">
+                  {me.roles.map((r) => ROLE_LABEL[r] ?? r).join(", ")}
+                </span>
+              </span>
+              <Button variant="ghost" size="sm" onClick={() => void logout()}>
+                <LogOut aria-hidden="true" />
+                Sign out
+              </Button>
+            </>
+          )}
           <ThemeToggle />
         </div>
 
@@ -49,7 +82,7 @@ export function AppHeader() {
           aria-label="Main"
           className="-mx-4 flex w-[calc(100%+2rem)] [scrollbar-width:thin] gap-1 overflow-x-auto px-4 pb-2 md:mx-0 md:w-auto md:flex-1 md:overflow-visible md:p-0"
         >
-          {LINKS.map(({ href, label, icon: Icon }) => {
+          {links.map(({ href, label, icon: Icon }) => {
             const active = isActive(href);
             return (
               <Link

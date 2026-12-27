@@ -23,11 +23,18 @@ import {
 } from "@/components/ui/table";
 import { apiPost } from "@/lib/api";
 import { num } from "@/lib/format";
+import { NotAllowed, useCan } from "@/lib/session";
 import type { ScreenResult } from "@/lib/types";
 
 export default function ScreenPage() {
+  if (!useCan("screen")) return <NotAllowed what="screen vendors" role="analyst" />;
+  return <ScreenForm />;
+}
+
+function ScreenForm() {
   const [name, setName] = useState("");
   const [uei, setUei] = useState("");
+  const [cage, setCage] = useState("");
   const [country, setCountry] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -43,6 +50,7 @@ export default function ScreenPage() {
         await apiPost<ScreenResult>("/api/screen", {
           name: name.trim(),
           uei: uei.trim() || null,
+          cage: cage.trim() || null,
           country: country.trim() || null,
         }),
       );
@@ -63,7 +71,7 @@ export default function ScreenPage() {
         <CardContent>
           <form
             onSubmit={submit}
-            className="grid gap-4 sm:grid-cols-[2fr_1fr_1fr_auto] sm:items-end"
+            className="grid gap-4 sm:grid-cols-2 lg:grid-cols-[2fr_1fr_0.7fr_1fr_auto] lg:items-end"
           >
             <label className="space-y-1 text-sm font-medium">
               <span>Company name</span>
@@ -85,6 +93,16 @@ export default function ScreenPage() {
                 </HelpTip>
               </span>
               <Input value={uei} onChange={(e) => setUei(e.target.value)} maxLength={20} />
+            </label>
+            <label className="space-y-1 text-sm font-medium">
+              <span className="inline-flex items-center gap-1">
+                CAGE (optional)
+                <HelpTip label="CAGE code">
+                  The 5-character code the US government gives each contractor site. Some SAM
+                  exclusion records list one; the same CAGE code is a certain match.
+                </HelpTip>
+              </span>
+              <Input value={cage} onChange={(e) => setCage(e.target.value)} maxLength={10} />
             </label>
             <label className="space-y-1 text-sm font-medium">
               <span>Country (optional)</span>
@@ -122,12 +140,17 @@ const VERDICT = {
   match: {
     tone: "danger" as const,
     title: "Match on an active list entry",
-    body: "Do not onboard without compliance review: the name (or UEI) matches an active exclusion or sanction.",
+    body: "Do not onboard without compliance review: the name, UEI or CAGE code matches an active exclusion or sanction.",
   },
   "possible match": {
     tone: "warning" as const,
     title: "Possible match: needs a human check",
     body: "A list entry looks similar but not similar enough to be sure. Compare the address, country and identifiers before deciding.",
+  },
+  incomplete: {
+    tone: "warning" as const,
+    title: "Not conclusive: too many similar names",
+    body: "This name shares common words with more list records than one check compares, so some were not compared. Add the country, UEI or CAGE code and screen again.",
   },
   clear: {
     tone: "success" as const,
@@ -159,6 +182,12 @@ function ScreenResultView({ r }: { r: ScreenResult }) {
           </p>
         ))}
       </Alert>
+      {r.registration && (
+        <p className="text-sm text-muted-foreground">
+          <span className="font-medium text-foreground">SAM.gov registration: </span>
+          {r.registration.message}
+        </p>
+      )}
       <DataAsOf items={r.lists_as_of ?? []} />
       <Card>
         <CardHeader>
@@ -166,7 +195,10 @@ function ScreenResultView({ r }: { r: ScreenResult }) {
             <CardTitle>List entries that look like this name</CardTitle>
             <CardDescription>
               Compared {num(r.records_compared ?? 0)} list records sharing a word with &ldquo;
-              {r.query?.name_normalised}&rdquo;. Scores of 90+ are matches; 80–90 need review.
+              {r.query?.name_normalised}&rdquo;
+              {r.query?.country ? ` in ${r.query.country} (or with no country)` : ""}
+              {r.query?.cage ? `, plus any listing CAGE ${r.query.cage}` : ""}. Scores of 90+ are
+              matches; 80–90 need review.
             </CardDescription>
           </div>
         </CardHeader>

@@ -144,6 +144,25 @@ export interface SupplierDetail {
   signals: RiskSignal[];
   er_decisions: ErDecision[];
   freshness: Freshness[];
+  history: SupplierHistoryEvent[];
+}
+
+/** A merge or split that involved this supplier ID (core.supplier_lineage). */
+export interface SupplierHistoryEvent {
+  at: string;
+  event: "merged_into" | "split_from";
+  other_id: number;
+  text: string;
+}
+
+/** An old supplier link: the ID was retired by a merge or split (core.supplier_registry). */
+export interface SupplierMoved {
+  from: number;
+  from_name: string | null;
+  status: "merged" | "split" | "retired";
+  changed_at: string | null;
+  to: number | null;
+  to_name: string | null;
 }
 
 // ---- /api/pipelines
@@ -190,6 +209,7 @@ export interface Job {
   started_at: number | null;
   finished_at: number | null;
   log: unknown[]; // one free-form object per source step
+  started_by?: string | null; // the signed-in user who started the run
   error: string | null;
 }
 
@@ -305,8 +325,21 @@ export interface ScreenHit {
 }
 
 export interface ScreenResult {
-  verdict: "match" | "possible match" | "clear" | "invalid";
-  query?: { name: string; name_normalised: string; uei: string | null; country: string | null };
+  verdict: "match" | "possible match" | "clear" | "incomplete" | "invalid";
+  complete?: boolean;
+  query?: {
+    name: string;
+    name_normalised: string;
+    uei: string | null;
+    country: string | null;
+    cage: string | null;
+  };
+  registration?: {
+    checked: boolean;
+    message: string;
+    status?: string;
+    expires?: string | null;
+  };
   records_compared?: number;
   hits: ScreenHit[];
   warnings: string[];

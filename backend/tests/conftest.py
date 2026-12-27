@@ -6,6 +6,8 @@ read-only transactions; SQLite would test nothing). Two ways to get one:
   - otherwise a throwaway server is started with the `pgserver` wheel in a temp dir.
 The test database is wiped and re-created at session start. Network is never used:
 HTTP is mocked with pytest-httpx and fixtures recorded from the real sources.
+Sign-in: access tokens are signed with a throwaway key (tests/tokens.py), so the real
+token checks run with no identity provider.
 """
 
 from __future__ import annotations
@@ -13,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 from urllib.parse import urlparse, urlunparse
@@ -21,6 +24,18 @@ import psycopg
 import pytest
 
 FIXTURES = Path(__file__).resolve().parents[2] / "fixtures"
+sys.path.insert(0, str(Path(__file__).parent))  # tests/tokens.py
+
+
+@pytest.fixture(autouse=True, scope="session")
+def _sign_in_with_test_keys():
+    """The API verifies tokens against the identity provider's keys; in tests, the test key."""
+    from tokens import key_for
+
+    from opsgraph.api import app
+
+    app.state.key_for = key_for
+    yield
 
 
 def _start_pgserver() -> str:

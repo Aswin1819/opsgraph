@@ -29,7 +29,12 @@ Russian, and US contractors that share generic words (*Titan Industries* vs *TRI
   Against OpenSanctions' curated OFAC↔SAM links: **precision 95.7%, recall 99.2%** over the full population.
   Doubtful pairs (score 80–90) wait for a person: 1,951 of them.
 - Screen page: check a new vendor against the exclusion and sanctions lists before onboarding. It finds
-  "V.C. Displays Incorporated" as "VC DISPLAYS, INC.", where a text search finds nothing.
+  "V.C. Displays Incorporated" as "VC DISPLAYS, INC.", where a text search finds nothing. Country, UEI and CAGE code
+  narrow very generic names; with your own `SAM_API_KEY` it also checks the vendor's SAM.gov registration.
+- Sign-in (OIDC, Keycloak in Docker): every page and endpoint except the health check needs a signed-in user.
+  Analysts ask and screen, data engineers run the pipelines, and those actions are logged under the user's name.
+- Supplier IDs never change meaning: when entity resolution later merges or splits suppliers, an old link opens the
+  supplier that holds its records now and says what happened.
 - Every flag is explained in one sentence (which list, which record, how it was linked, awards after the listing
   date), and every answer shows how fresh each source is. Newly listed suppliers get a "new" badge.
 - Dashboard: awarded suppliers with active risk signals. On real data this is a short list (after the v2 fix, one
@@ -65,16 +70,22 @@ Postgres schemas: `ops` (runs, watermarks, DQ) · `raw` (payloads as fetched) ·
 
 ## Run it
 
-### Option A: Docker (port 5502 Postgres, 8102 API, 3102 web)
+### Option A: Docker (port 5502 Postgres, 8102 API, 3102 web, 8302 Keycloak)
 ```powershell
 docker compose up --build
 ```
-Then open http://localhost:3102/pipelines and click **Run pipeline** (about 4–6 min the first time, mostly the USAspending
+Sign in at http://localhost:3102 with a demo user from `deploy/keycloak/realm-opsgraph.json` (fake local accounts,
+password `<name>-dev-pw`): **ana** (analyst), **devon** (data engineer), **adam** (admin).
+Then, as devon or adam, open http://localhost:3102/pipelines and click **Run pipeline** (about 4–6 min the first time, mostly the USAspending
 API), or run `docker compose exec api python -m opsgraph.cli run`.
 > Tested end to end (Docker 29.10.2, Compose v5.8.1). The images build in about 3.5 min and the stack is healthy
 > 19 s after `up`. A full ingestion and entity-resolution run takes about 3.5 min, and every API endpoint and web page
 > answers. In Docker, NL questions use `ANTHROPIC_API_KEY` if you set one, otherwise the offline baseline, because
 > the container has no Claude Code login.
+> Sign-in (27 Dec): the compose Keycloak (heap 512 MB, container capped at 1 GB) is healthy 33 s after `up` and uses
+> about 560 MB. Signing in through it in a browser (Authorization Code + PKCE) and calling the API with its tokens
+> works for all three demo roles; a tampered token gets 401. That day the Docker VM had no outbound network, so the
+> API and web images could not be rebuilt; the API and web ran on the host against the compose Keycloak.
 
 ### Option B: no Docker (tested on Windows 11)
 ```powershell
@@ -85,7 +96,12 @@ python -m venv .venv
 .venv\Scripts\python -m opsgraph.cli run                # sync all sources + entity resolution
 .venv\Scripts\python -m uvicorn opsgraph.api:app --port 8102
 ```
-In a second terminal:
+Sign-in without Docker: run the dev identity provider (Keycloak-compatible, same realm file and demo users, local
+development only) in its own terminal:
+```powershell
+cd backend; .venv\Scripts\python -m uvicorn devidp.app:app --port 8302
+```
+In another terminal:
 ```powershell
 cd web
 npm install
@@ -101,7 +117,7 @@ Optional: copy `.env.example` to `backend/.env` to set the provider, `SAM_API_KE
 
 ### Tests and evals
 ```powershell
-cd backend; .venv\Scripts\python -m pytest            # 113 tests; offline (fake LLM); starts its own throwaway Postgres
+cd backend; .venv\Scripts\python -m pytest            # 136 tests; offline (fake LLM, self-signed test tokens); own throwaway Postgres
 cd ..; backend\.venv\Scripts\python evals\er_eval.py   # ER precision/recall (needs a synced DB; --offline for the sample only)
 backend\.venv\Scripts\python evals\nlsql_eval.py       # NL-to-SQL accuracy + refusals
 backend\.venv\Scripts\python evals\make_report.py      # -> evals/report.md
@@ -122,8 +138,11 @@ CLI: `python -m opsgraph.cli init | reset | sync [source…] | resolve | run | a
   Incremental sync with a (day, page) watermark is the answer, not a bigger first load.
 - **OpenSanctions mirror for SAM exclusions:** no key needed, but CC BY-NC (non-commercial only). Production should use
   the official SAM extract.
-- **ER is a full rebuild each run:** simple and consistent. A supplier's ID is its oldest source record's ID, so links
-  survive re-runs; the ID changes only if that record is later split out.
+- **ER is a full rebuild each run:** simple and consistent. IDs are not rebuilt: a registry keeps every supplier ID ever
+  used, a cluster keeps the old ID holding most of its records, and retired IDs redirect (D28).
+- **Everything behind sign-in:** today's data is public, but a customer's deployment shows which suppliers they pay,
+  so no page is public (D27). Tokens live in the browser tab's session storage; production would use a
+  backend-for-frontend with an httpOnly cookie.
 - **Precision over recall in ER:** a false match accuses a real contractor. Ambiguous pairs go to a review queue
   (or an optional LLM tie-breaker), not to automatic merges.
 - **Organisations only.** ~89k individuals on the exclusions list are out of scope (different matching problem, more

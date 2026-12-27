@@ -6,10 +6,10 @@
 // real-world organisation. This page shows the cluster, why it was formed,
 // and what that means (risk signals, awards).
 
-import { ChevronRight, SearchX, ShieldAlert } from "lucide-react";
+import { ChevronRight, History, SearchX, ShieldAlert } from "lucide-react";
 import Link from "next/link";
-import { useParams } from "next/navigation";
-import type { ReactNode } from "react";
+import { useParams, useRouter, useSearchParams } from "next/navigation";
+import { type ReactNode, useEffect } from "react";
 import {
   EmptyState,
   HelpTip,
@@ -35,7 +35,7 @@ import {
 } from "@/components/ui/table";
 import { useApi } from "@/lib/api";
 import { num, splitSources, usd, usdExact } from "@/lib/format";
-import type { SupplierDetail } from "@/lib/types";
+import type { SupplierDetail, SupplierMoved } from "@/lib/types";
 
 function Breadcrumb({ current }: { current?: string }) {
   return (
@@ -57,9 +57,39 @@ function Breadcrumb({ current }: { current?: string }) {
 
 export default function SupplierPage() {
   const { id } = useParams<{ id: string }>();
-  const { data, error, loading, reload } = useApi<SupplierDetail>(
+  const router = useRouter();
+  const { data, error, loading, reload } = useApi<SupplierDetail | { moved: SupplierMoved }>(
     `/api/suppliers/${encodeURIComponent(id)}`,
   );
+  const moved = data && "moved" in data ? data.moved : null;
+
+  // An old link: the ID was retired when entity resolution merged or split suppliers.
+  // Open the supplier that holds its records now, and say so there.
+  useEffect(() => {
+    if (moved?.to) router.replace(`/suppliers/${moved.to}?from=${moved.from}&why=${moved.status}`);
+  }, [moved, router]);
+
+  if (moved && !moved.to) {
+    return (
+      <>
+        <Breadcrumb />
+        <Card className="mt-6">
+          <EmptyState
+            icon={<History className="size-6" aria-hidden="true" />}
+            title={`Supplier #${moved.from} no longer exists`}
+            action={
+              <Button asChild>
+                <Link href="/suppliers">Search suppliers</Link>
+              </Button>
+            }
+          >
+            {moved.from_name ? `It was ${moved.from_name}. ` : ""}
+            Its source records were removed from every source, so there is no supplier to open.
+          </EmptyState>
+        </Card>
+      </>
+    );
+  }
 
   if (error?.startsWith("404")) {
     return (
@@ -98,8 +128,49 @@ export default function SupplierPage() {
           <CardSkeleton rows={3} cols={6} />
         </div>
       )}
-      {data && <Detail d={data} />}
+      {moved && <LoadingText what="the supplier this link moved to" />}
+      {data && !("moved" in data) && <Detail d={data} />}
     </>
+  );
+}
+
+/** Shown after following an old link here: which ID it was and what happened to it. */
+function MovedHere({ current }: { current: number }) {
+  const params = useSearchParams();
+  const from = params.get("from");
+  if (!from || from === String(current)) return null;
+  const why =
+    params.get("why") === "split"
+      ? "was split by entity resolution; most of its records are now in this supplier"
+      : "was merged into this supplier by entity resolution";
+  return (
+    <Alert tone="info" icon={<History aria-hidden="true" />}>
+      <AlertTitle>You opened an old link</AlertTitle>
+      <p>
+        Supplier #{from} {why}. Saved links to #{from} keep working and open this page.
+      </p>
+    </Alert>
+  );
+}
+
+/** Merges and splits that involved this supplier ID, newest first. */
+function IdHistory({ d }: { d: SupplierDetail }) {
+  if (!d.history?.length) return null;
+  return (
+    <SectionCard
+      title="ID history"
+      description="What entity resolution changed about this supplier between runs. Old IDs keep working as links."
+      count={d.history.length}
+    >
+      <ul className="divide-y px-6 text-sm">
+        {d.history.map((h) => (
+          <li key={`${h.at}-${h.event}-${h.other_id}`} className="py-2">
+            {h.text}{" "}
+            <span className="text-muted-foreground">({new Date(h.at).toLocaleDateString()})</span>
+          </li>
+        ))}
+      </ul>
+    </SectionCard>
   );
 }
 
@@ -202,8 +273,10 @@ function Detail({ d }: { d: SupplierDetail }) {
       </Card>
 
       <div className="space-y-6">
+        <MovedHere current={s.supplier_id} />
         <WhyFlagged d={d} />
         <DataAsOf items={d.freshness} />
+        <IdHistory d={d} />
         <SectionCard
           title="Source records"
           description={`${n} record${n === 1 ? "" : "s"} merged into this supplier.`}

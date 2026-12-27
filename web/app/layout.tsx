@@ -4,6 +4,7 @@ import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { AppHeader } from "@/components/app-header";
 import { TooltipProvider } from "@/components/ui/tooltip";
+import { AuthGate, SessionProvider } from "@/lib/session";
 
 export const metadata: Metadata = {
   title: "OpsGraph — supplier risk",
@@ -31,18 +32,20 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
       <body className="min-h-dvh">
-        <TooltipProvider delayDuration={200}>
-          <a
-            href="#main"
-            className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-card focus:px-4 focus:py-2 focus:ring-2 focus:ring-ring"
-          >
-            Skip to content
-          </a>
-          <AppHeader />
-          <main id="main" className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
-            {children}
-          </main>
-        </TooltipProvider>
+        <SessionProvider>
+          <TooltipProvider delayDuration={200}>
+            <a
+              href="#main"
+              className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-md focus:bg-card focus:px-4 focus:py-2 focus:ring-2 focus:ring-ring"
+            >
+              Skip to content
+            </a>
+            <AppHeader />
+            <main id="main" className="mx-auto max-w-7xl px-4 py-8 sm:px-6">
+              <AuthGate>{children}</AuthGate>
+            </main>
+          </TooltipProvider>
+        </SessionProvider>
       </body>
     </html>
   );

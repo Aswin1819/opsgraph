@@ -25,6 +25,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { apiPost, useApi } from "@/lib/api";
+import { NotAllowed, useCan } from "@/lib/session";
 import { num } from "@/lib/format";
 import type { AskExamples, AskResult } from "@/lib/types";
 
@@ -38,6 +39,11 @@ const REFUSED_BY: Record<string, string> = {
 };
 
 export default function AskPage() {
+  if (!useCan("ask")) return <NotAllowed what="ask questions" role="analyst" />;
+  return <AskForm />;
+}
+
+function AskForm() {
   const examples = useApi<AskExamples>("/api/ask/examples");
   const [question, setQuestion] = useState("");
   const [busy, setBusy] = useState(false);

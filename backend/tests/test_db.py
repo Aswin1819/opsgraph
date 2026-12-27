@@ -390,6 +390,7 @@ def test_fake_baseline_unsafe_request_is_stopped_by_guard(settings, db):
 # ---------------------------------------------------------------- API
 def test_api_endpoints(conn, settings, db, httpx_mock, no_sleep_client):
     from fastapi.testclient import TestClient
+    from tokens import who
 
     from opsgraph import api
     from opsgraph.er.resolve import resolve_all
@@ -398,7 +399,7 @@ def test_api_endpoints(conn, settings, db, httpx_mock, no_sleep_client):
     resolve_all(conn, settings)
     conn.commit()
     api._service = None
-    client = TestClient(api.app)
+    client = TestClient(api.app, headers=who("admin"))
     assert client.get("/api/health").json()["ok"]
     ov = client.get("/api/overview").json()
     assert ov["kpis"]["awards"] == 25 and isinstance(ov["kpis"]["award_total"], float)

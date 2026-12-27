@@ -7,17 +7,21 @@ Steps
   4. score each pair; decide match / review / no_match
   5. review band: LLM tie-breaker if enabled, else left unmerged and kept in the review queue
   6. cluster with union-find, refusing any merge that would put two UEIs in one cluster
-  7. rebuild core.supplier and point each source_entity at its supplier
+  7. give each cluster a supplier ID that survives re-runs (assign_ids), record merges and splits
+  8. rebuild core.supplier and point each source_entity at its supplier
 
-Full rebuild every run: simple and always consistent, at the cost of supplier_id
-values changing between runs (see DECISIONS.md, "ER: full rebuild").
+The clusters are rebuilt from scratch every run (simple and always consistent). The IDs are not:
+core.supplier_registry keeps every ID ever used, and a cluster keeps the old ID that holds most of
+its records. When a later run merges or splits suppliers, the retired ID points at its successor
+(DECISIONS.md D23, D28).
 """
 
 from __future__ import annotations
 
 import logging
 import time
-from collections import defaultdict
+from collections import Counter, defaultdict
+from dataclasses import dataclass, field
 
 import psycopg
 
@@ -129,6 +133,77 @@ def cluster(recs: list[Rec], decisions: list[dict]) -> tuple[dict[int, int], int
     return {r.id: uf.find(r.id) for r in recs}, blocked
 
 
+@dataclass
+class IdPlan:
+    """The supplier ID for each cluster, and what happened to the IDs that are no longer used."""
+
+    ids: dict[int, int]  # cluster root -> supplier_id
+    retired: dict[int, tuple[str, int | None]] = field(default_factory=dict)  # old id -> (status, redirect)
+    events: list[tuple[str, int, int | None, int]] = field(default_factory=list)  # (event, id, other, n)
+
+
+def assign_ids(clusters: dict[int, list[int]], previous: dict[int, int], registry: set[int]) -> IdPlan:
+    """Give each cluster a stable supplier ID. Pure function (unit-tested).
+
+    clusters: cluster root -> member source_entity_ids; previous: source_entity_id -> supplier_id from the
+    last run; registry: every supplier ID ever handed out.
+
+    A cluster keeps the old ID that holds the most of its records (ties: the lower ID). Each old ID goes
+    to at most one cluster. A cluster with no old ID gets its oldest record's ID if that number was never
+    used, otherwise the next free number. Old IDs are never reused for anything else.
+    """
+    overlap: Counter[tuple[int, int]] = Counter()
+    for root, members in clusters.items():
+        for m in members:
+            if m in previous:
+                overlap[(previous[m], root)] += 1
+    ids: dict[int, int] = {}
+    used: set[int] = set()
+    for (old, root), _n in sorted(overlap.items(), key=lambda kv: (-kv[1], kv[0][0], kv[0][1])):
+        if old not in used and root not in ids:
+            ids[root] = old
+            used.add(old)
+    taken = registry | set(previous.values()) | used
+    next_free = max(taken | {m for ms in clusters.values() for m in ms}, default=0) + 1
+    for root, members in sorted(clusters.items()):
+        if root in ids:
+            continue
+        oldest = min(members)
+        if oldest in taken:
+            ids[root], next_free = next_free, next_free + 1
+        else:
+            ids[root] = oldest
+        taken.add(ids[root])
+
+    plan = IdPlan(ids)
+    new_of = {m: ids[root] for root, ms in clusters.items() for m in ms}
+    went: dict[int, Counter[int]] = defaultdict(Counter)  # old id -> new id -> records
+    for rec, old in previous.items():
+        if rec in new_of:
+            went[old][new_of[rec]] += 1
+    for old in sorted(set(previous.values())):
+        dests = went.get(old, Counter())
+        if old in used:  # kept: other suppliers may have taken some of its records
+            for new, n in sorted(dests.items()):
+                if new != old:
+                    plan.events.append(("split_from", new, old, n))
+            continue
+        if not dests:
+            plan.retired[old] = ("retired", None)
+            plan.events.append(("retired", old, None, 0))
+            continue
+        main = sorted(dests.items(), key=lambda kv: (-kv[1], kv[0]))[0][0]
+        if len(dests) == 1:
+            plan.retired[old] = ("merged", main)
+            plan.events.append(("merged_into", old, main, dests[main]))
+        else:
+            plan.retired[old] = ("split", main)
+            for new, n in sorted(dests.items()):
+                plan.events.append(("split_into", old, new, n))
+                plan.events.append(("split_from", new, old, n))
+    return plan
+
+
 def resolve_all(conn: psycopg.Connection, settings: Settings, llm: LLMClient | None = None) -> dict:
     recs = load_records(conn)
     if llm is None and settings.er_use_llm_tiebreak:
@@ -147,16 +222,23 @@ def resolve_all(conn: psycopg.Connection, settings: Settings, llm: LLMClient | N
                 if d["score"] > best_link.get(x, ("", -1))[1]:
                     best_link[x] = (d["method"], d["score"])
 
+    previous = {
+        r["source_entity_id"]: r["supplier_id"]
+        for r in conn.execute(
+            "SELECT source_entity_id, supplier_id FROM core.source_entity WHERE supplier_id IS NOT NULL"
+        )
+    }
+    registry = {r["supplier_id"] for r in conn.execute("SELECT supplier_id FROM core.supplier_registry")}
+    plan = assign_ids({root: [m.id for m in ms] for root, ms in clusters.items()}, previous, registry)
+
     # ---- rewrite the golden layer in one transaction
     conn.execute("UPDATE core.source_entity SET supplier_id = NULL, match_method = NULL, match_score = NULL")
     conn.execute("DELETE FROM core.er_decision")
     conn.execute("DELETE FROM core.supplier")
     with conn.cursor() as cur:
-        for members in clusters.values():
-            # Stable ID: the cluster's oldest source record. source_entity_id never changes for a record, and
-            # records that join later have higher IDs, so a saved link (/suppliers/123) keeps pointing at the
-            # same company across re-runs. It changes only if that oldest record is split out of the cluster.
-            sid = min(m.id for m in members)
+        active: list[tuple[int, str]] = []
+        for root, members in clusters.items():
+            sid = plan.ids[root]
             members.sort(key=lambda r: (SOURCE_PRIORITY.index(r.source) if r.source in SOURCE_PRIORITY else 99, r.id))
             head = members[0]
             uei = next((m.uei for m in members if m.uei), None)
@@ -169,6 +251,7 @@ def resolve_all(conn: psycopg.Connection, settings: Settings, llm: LLMClient | N
                    VALUES (%s,%s,%s,%s,%s,%s,%s)""",
                 (sid, head.name, uei, country, state, sources, len(members)),
             )
+            active.append((sid, head.name))
             for m in members:
                 if m is head:
                     method, score = "seed", None
@@ -181,6 +264,26 @@ def resolve_all(conn: psycopg.Connection, settings: Settings, llm: LLMClient | N
                     "WHERE source_entity_id=%s",
                     (sid, method, score, m.id),
                 )
+        cur.executemany(
+            """INSERT INTO core.supplier_registry (supplier_id, canonical_name) VALUES (%s, %s)
+               ON CONFLICT (supplier_id) DO UPDATE SET status = 'active', redirect_to = NULL,
+                   canonical_name = EXCLUDED.canonical_name, last_seen_at = now(),
+                   changed_at = CASE WHEN core.supplier_registry.status <> 'active' THEN now()
+                                     ELSE core.supplier_registry.changed_at END""",
+            active,
+        )
+        for old, (status, to) in plan.retired.items():
+            cur.execute(
+                """INSERT INTO core.supplier_registry (supplier_id, status, redirect_to, changed_at)
+                   VALUES (%s, %s, %s, now())
+                   ON CONFLICT (supplier_id) DO UPDATE SET status = EXCLUDED.status,
+                       redirect_to = EXCLUDED.redirect_to, changed_at = now()""",
+                (old, status, to),
+            )
+        cur.executemany(
+            "INSERT INTO core.supplier_lineage (event, supplier_id, other_id, n_records) VALUES (%s, %s, %s, %s)",
+            plan.events,
+        )
         cur.executemany(
             """INSERT INTO core.er_decision (left_id, right_id, score, method, is_match, reason)
                VALUES (%(left_id)s, %(right_id)s, %(score)s, %(method)s, %(is_match)s, %(reason)s)""",
@@ -202,6 +305,9 @@ def resolve_all(conn: psycopg.Connection, settings: Settings, llm: LLMClient | N
             "matches": sum(d["verdict"] == "match" for d in decisions),
             "review_queue": sum(d["verdict"] == "review" for d in decisions),
             "merges_blocked_by_uei_rule": blocked,
+            "supplier_ids_merged": sum(s == "merged" for s, _ in plan.retired.values()),
+            "supplier_ids_split": sum(s == "split" for s, _ in plan.retired.values()),
+            "supplier_ids_retired": sum(s == "retired" for s, _ in plan.retired.values()),
         }
     )
     log.info("ER done: %s", stats)

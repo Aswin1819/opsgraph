@@ -30,6 +30,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { ApiError, apiPost, useApi } from "@/lib/api";
+import { useCan } from "@/lib/session";
 import { dt, num } from "@/lib/format";
 import type { DqCheck, PipelineRun, Pipelines, SourceStatus } from "@/lib/types";
 
@@ -47,6 +48,7 @@ export default function PipelinesPage() {
   const [starting, setStarting] = useState(false);
   const [runError, setRunError] = useState<string | null>(null);
   const running = !!data?.job.running;
+  const canRun = useCan("run_pipelines");
 
   // Poll while a job is running. The effect re-arms each time `data` changes,
   // so polling stops by itself on the first response with running=false.
@@ -81,14 +83,20 @@ export default function PipelinesPage() {
         title="Pipelines"
         description="Incremental ingestion from each public source, the data-quality checks that run after every load, and the run history."
         actions={
-          <Button onClick={runPipeline} disabled={running || starting || !data}>
-            {running || starting ? (
-              <LoaderCircle className="animate-spin" aria-hidden="true" />
-            ) : (
-              <Play aria-hidden="true" />
-            )}
-            {running ? "Running…" : starting ? "Starting…" : "Run pipeline"}
-          </Button>
+          canRun ? (
+            <Button onClick={runPipeline} disabled={running || starting || !data}>
+              {running || starting ? (
+                <LoaderCircle className="animate-spin" aria-hidden="true" />
+              ) : (
+                <Play aria-hidden="true" />
+              )}
+              {running ? "Running…" : starting ? "Starting…" : "Run pipeline"}
+            </Button>
+          ) : (
+            <p className="max-w-56 text-right text-xs text-muted-foreground">
+              Running the pipelines needs the data engineer role.
+            </p>
+          )
         }
       />
 

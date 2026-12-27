@@ -105,6 +105,7 @@ def test_limit_all_is_clamped_not_refused(limit):
 @pytest.fixture
 def api_client(conn, settings, httpx_mock, no_sleep_client):
     from fastapi.testclient import TestClient
+    from tokens import who
 
     from opsgraph import api
     from opsgraph.er.resolve import resolve_all
@@ -113,7 +114,7 @@ def api_client(conn, settings, httpx_mock, no_sleep_client):
     resolve_all(conn, settings)
     conn.commit()
     api._service = None
-    return TestClient(api.app)
+    return TestClient(api.app, headers=who("admin"))
 
 
 # E-01: onboarding a vendor whose name is written differently from the list

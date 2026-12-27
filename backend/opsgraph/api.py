@@ -3,6 +3,11 @@
 Read endpoints query core/ops tables with the owner connection; the only endpoint
 that executes model-written SQL (/api/ask) goes through NLSQLService, which uses
 the read-only role.
+
+Every endpoint except /api/health needs a signed-in user (auth.py, DECISIONS.md D27):
+browsing needs any OpsGraph role; asking and screening need analyst; running the
+pipelines needs data_engineer. Actions are written to ops.audit_event under the
+user's name from the token.
 """
 
 from __future__ import annotations
@@ -13,12 +18,13 @@ from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from decimal import Decimal
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import Depends, FastAPI, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
+from .auth import User, require
 from .config import get_settings
 from .db import connect, init_db
 from .ingest import all_sources
@@ -54,6 +60,22 @@ def q(sql: str, params: tuple | dict = ()) -> list[dict[str, Any]]:
     with connect() as conn:
         rows = conn.execute(sql, params).fetchall()  # type: ignore[arg-type]
     return [{k: float(v) if isinstance(v, Decimal) else v for k, v in r.items()} for r in rows]
+
+
+BROWSE = [Depends(require("browse"))]
+Browser = Annotated[User, Depends(require("browse"))]
+Asker = Annotated[User, Depends(require("ask"))]
+Screener = Annotated[User, Depends(require("screen"))]
+PipelineRunner = Annotated[User, Depends(require("run_pipelines"))]
+
+
+def audit(user: User, action: str, detail: dict[str, Any]) -> None:
+    """Who did what, from the token: kept in ops.audit_event (the NL reader role cannot see it)."""
+    with connect() as conn:
+        conn.execute(
+            "INSERT INTO ops.audit_event (actor, roles, action, detail) VALUES (%s, %s, %s, %s)",
+            (user.id, list(user.roles), action, json.dumps(detail, default=str)),
+        )
 
 
 def data_freshness(sources: list[str] | None = None) -> list[dict[str, Any]]:
@@ -93,6 +115,11 @@ def data_freshness(sources: list[str] | None = None) -> list[dict[str, Any]]:
     return out
 
 
+@app.get("/api/me")
+def me(user: Browser) -> dict:
+    return {"id": user.id, "name": user.name, "roles": list(user.roles), "permissions": user.permissions}
+
+
 @app.get("/api/health")
 def health() -> dict:
     q("SELECT 1")
@@ -104,7 +131,7 @@ def health() -> dict:
 
 
 # ---------------------------------------------------------------- overview / dashboard
-@app.get("/api/overview")
+@app.get("/api/overview", dependencies=BROWSE)
 def overview() -> dict:
     kpi = q("""SELECT
         (SELECT count(*) FROM analytics.suppliers)                                   AS suppliers,
@@ -148,7 +175,7 @@ def overview() -> dict:
 
 
 # ---------------------------------------------------------------- suppliers
-@app.get("/api/suppliers")
+@app.get("/api/suppliers", dependencies=BROWSE)
 def suppliers(
     search: str = "",
     risk: str = "",
@@ -180,10 +207,13 @@ def suppliers(
     return {"total": total, "items": items}
 
 
-@app.get("/api/suppliers/{supplier_id}")
+@app.get("/api/suppliers/{supplier_id}", dependencies=BROWSE)
 def supplier(supplier_id: int) -> dict:
     s = q("SELECT * FROM analytics.suppliers WHERE supplier_id = %s", (supplier_id,))
     if not s:
+        moved = moved_to(supplier_id)
+        if moved:  # an old link: say where the company is now instead of a bare 404
+            return {"moved": moved}
         raise HTTPException(404, "supplier not found")
     records = q(
         """SELECT source_entity_id, source, source_key, entity_kind, name, aliases, uei, country_code,
@@ -230,7 +260,73 @@ def supplier(supplier_id: int) -> dict:
         "signals": signals,
         "er_decisions": decisions,
         "freshness": data_freshness(sorted({r["source"] for r in records})),
+        "history": supplier_history(supplier_id),
     }
+
+
+MAX_REDIRECTS = 20
+
+
+def moved_to(supplier_id: int) -> dict | None:
+    """Follow a retired supplier ID to the supplier that holds its records now (merges can chain)."""
+    first = q("SELECT * FROM core.supplier_registry WHERE supplier_id = %s", (supplier_id,))
+    if not first or first[0]["status"] == "active":
+        return None
+    hop, seen = first[0], {supplier_id}
+    for _ in range(MAX_REDIRECTS):
+        to = hop["redirect_to"]
+        if to is None or to in seen:
+            break
+        seen.add(to)
+        nxt = q("SELECT * FROM core.supplier_registry WHERE supplier_id = %s", (to,))
+        if not nxt:
+            break
+        hop = nxt[0]
+        if hop["status"] == "active":
+            return {
+                "from": supplier_id,
+                "from_name": first[0]["canonical_name"],
+                "status": first[0]["status"],
+                "changed_at": first[0]["changed_at"],
+                "to": hop["supplier_id"],
+                "to_name": hop["canonical_name"],
+            }
+    return {
+        "from": supplier_id,
+        "from_name": first[0]["canonical_name"],
+        "status": first[0]["status"],
+        "changed_at": first[0]["changed_at"],
+        "to": None,
+        "to_name": None,
+    }
+
+
+def supplier_history(supplier_id: int) -> list[dict[str, Any]]:
+    """Merges and splits that involve this supplier ID, newest first, in plain words."""
+    rows = q(
+        """SELECT l.at, l.event, l.supplier_id, l.other_id, l.n_records, r.canonical_name AS other_name
+           FROM core.supplier_lineage l LEFT JOIN core.supplier_registry r
+             ON r.supplier_id = CASE WHEN l.supplier_id = %(id)s THEN l.other_id ELSE l.supplier_id END
+           WHERE (l.supplier_id = %(id)s OR l.other_id = %(id)s) AND l.event <> 'split_into'
+           ORDER BY l.at DESC, l.event_id DESC LIMIT 20""",
+        {"id": supplier_id},
+    )
+    out = []
+    for r in rows:
+        n = f"{r['n_records']} record{'s' if r['n_records'] != 1 else ''}"
+        if r["event"] == "merged_into" and r["other_id"] == supplier_id:
+            text = f"Supplier #{r['supplier_id']} ({r['other_name']}) was merged into this one ({n})."
+            other = r["supplier_id"]
+        elif r["event"] == "split_from" and r["supplier_id"] == supplier_id:
+            text = f"{n.capitalize()} came here from supplier #{r['other_id']} ({r['other_name']})."
+            other = r["other_id"]
+        elif r["event"] == "split_from":
+            text = f"{n.capitalize()} moved from this supplier to #{r['supplier_id']} ({r['other_name']})."
+            other = r["supplier_id"]
+        else:
+            continue
+        out.append({"at": r["at"], "event": r["event"], "other_id": other, "text": text})
+    return out
 
 
 SOURCE_LABEL = {
@@ -284,7 +380,14 @@ def explain_signal(
 
 
 # ---------------------------------------------------------------- pipelines + data quality
-_job: dict[str, Any] = {"running": False, "started_at": None, "finished_at": None, "log": [], "error": None}
+_job: dict[str, Any] = {
+    "running": False,
+    "started_at": None,
+    "started_by": None,
+    "finished_at": None,
+    "log": [],
+    "error": None,
+}
 _job_lock = threading.Lock()
 
 
@@ -311,16 +414,17 @@ def _run_job(req: RunRequest) -> None:
 
 
 @app.post("/api/pipelines/run")
-def run_pipelines(req: RunRequest) -> dict:
+def run_pipelines(req: RunRequest, user: PipelineRunner) -> dict:
     with _job_lock:
         if _job["running"]:
             raise HTTPException(409, "a pipeline run is already in progress")
-        _job.update(running=True, started_at=_now(), finished_at=None, log=[], error=None)
+        _job.update(running=True, started_at=_now(), started_by=user.id, finished_at=None, log=[], error=None)
+    audit(user, "pipeline_run", {"sources": req.sources or "all", "resolve": req.resolve})
     threading.Thread(target=_run_job, args=(req,), daemon=True).start()
     return {"started": True}
 
 
-@app.get("/api/pipelines")
+@app.get("/api/pipelines", dependencies=BROWSE)
 def pipelines() -> dict:
     settings = get_settings()
     state = {r["source"]: r for r in q("SELECT * FROM ops.sync_state")}
@@ -352,7 +456,7 @@ def pipelines() -> dict:
 
 
 # ---------------------------------------------------------------- entity resolution
-@app.get("/api/er")
+@app.get("/api/er", dependencies=BROWSE)
 def er_summary() -> dict:
     stats = q("""SELECT
         (SELECT count(*) FROM core.source_entity) AS source_records,
@@ -402,7 +506,7 @@ def get_service() -> NLSQLService:
 
 
 @app.post("/api/ask", response_model=AskResult)
-def ask(req: AskRequest) -> AskResult:
+def ask(req: AskRequest, user: Asker) -> AskResult:
     if not ASK_SLOTS.acquire(blocking=False):
         raise HTTPException(429, "Two questions are already running. Try again in a few seconds.")
     try:
@@ -410,6 +514,7 @@ def ask(req: AskRequest) -> AskResult:
     finally:
         ASK_SLOTS.release()
     res.data_as_of = data_freshness()
+    audit(user, "ask", {"question": req.question[:500], "refused": res.refused, "rows": len(res.rows or [])})
     return res
 
 
@@ -419,17 +524,19 @@ class ScreenRequest(BaseModel):
     uei: str | None = Field(None, max_length=20)
     country: str | None = Field(None, max_length=60)
     state: str | None = Field(None, max_length=2)
+    cage: str | None = Field(None, max_length=10)
 
 
 @app.post("/api/screen")
-def screen_supplier(req: ScreenRequest) -> dict:
+def screen_supplier(req: ScreenRequest, user: Screener) -> dict:
     with connect() as conn:
-        result = screen(conn, get_settings(), req.name, req.uei, req.country, req.state)
+        result = screen(conn, get_settings(), req.name, req.uei, req.country, req.state, req.cage)
     result["lists_as_of"] = data_freshness(["sam_exclusions", "ofac_sdn"])
+    audit(user, "screen", {**result["query"], "verdict": result["verdict"], "hits": len(result["hits"])})
     return result
 
 
-@app.get("/api/ask/examples")
+@app.get("/api/ask/examples", dependencies=BROWSE)
 def ask_examples() -> dict:
     nl = None
     results = eval_results_dir()

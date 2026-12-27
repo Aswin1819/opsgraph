@@ -1,0 +1,113 @@
+{
+  "realm": "opsgraph",
+  "enabled": true,
+  "displayName": "OpsGraph (local dev)",
+  "sslRequired": "none",
+  "accessTokenLifespan": 900,
+  "ssoSessionIdleTimeout": 1800,
+  "roles": {
+    "realm": [
+      {
+        "name": "analyst",
+        "description": "Analyst: browses, asks questions in plain English, screens vendors"
+      },
+      {
+        "name": "data_engineer",
+        "description": "Data engineer: browses, runs the pipelines"
+      },
+      {
+        "name": "admin",
+        "description": "Administrator: everything"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "opsgraph-web",
+      "name": "OpsGraph web app",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "implicitFlowEnabled": false,
+      "redirectUris": [
+        "http://localhost:3102/callback"
+      ],
+      "webOrigins": [
+        "http://localhost:3102"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:3102/*"
+      },
+      "protocolMappers": [
+        {
+          "name": "audience-opsgraph-api",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "opsgraph-api",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ],
+  "users": [
+    {
+      "username": "ana",
+      "firstName": "Ana",
+      "lastName": "Okafor",
+      "email": "ana@opsgraph.test",
+      "emailVerified": true,
+      "enabled": true,
+      "realmRoles": [
+        "analyst"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "ana-dev-pw",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "devon",
+      "firstName": "Devon",
+      "lastName": "Price",
+      "email": "devon@opsgraph.test",
+      "emailVerified": true,
+      "enabled": true,
+      "realmRoles": [
+        "data_engineer"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "devon-dev-pw",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "adam",
+      "firstName": "Adam",
+      "lastName": "Reyes",
+      "email": "adam@opsgraph.test",
+      "emailVerified": true,
+      "enabled": true,
+      "realmRoles": [
+        "admin"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "adam-dev-pw",
+          "temporary": false
+        }
+      ]
+    }
+  ]
+}

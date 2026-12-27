@@ -39,3 +39,7 @@ evals/.promptfoo/
 .DS_Store
 Thumbs.db
 *.log
+
+# Dev identity provider signing key (made on first run of backend/devidp)
+data/devidp-key.pem
+*.pem

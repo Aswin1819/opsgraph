@@ -1,9 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { clearSession, getAccessToken } from "./oidc";
 
 // All requests go to the same origin (/api/...). next.config.ts rewrites them
 // to the FastAPI backend, so the browser never makes a cross-origin call.
+// Each request carries the signed-in user's access token; the API checks it.
+
+/** Fired when the API says the token is missing or no longer valid (401). */
+export const SIGNED_OUT_EVENT = "opsgraph:signed-out";
+
+/** The signed-in user, as the API sees them (GET /api/me). */
+export type Me = {
+  id: string;
+  name: string;
+  roles: string[];
+  permissions: ("browse" | "ask" | "screen" | "run_pipelines")[];
+};
 
 /** Error carrying the HTTP status, so callers can special-case e.g. 409. */
 export class ApiError extends Error {
@@ -16,14 +29,20 @@ export class ApiError extends Error {
 }
 
 export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
+  const token = getAccessToken();
   const res = await fetch(path, {
     ...init,
     headers: {
       "content-type": "application/json",
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
       ...Object.fromEntries(new Headers(init?.headers)),
     },
     cache: "no-store",
   });
+  if (res.status === 401 && token) {
+    clearSession(); // expired or revoked: show the sign-in screen
+    window.dispatchEvent(new Event(SIGNED_OUT_EVENT));
+  }
   if (!res.ok) {
     // FastAPI errors look like {"detail": "..."}; fall back to the raw text.
     const text = await res.text();

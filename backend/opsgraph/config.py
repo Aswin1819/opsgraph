@@ -35,6 +35,14 @@ class Settings(BaseSettings):
     sam_api_key: str | None = None  # api.data.gov key for api.sam.gov
     opencorporates_api_token: str | None = None
 
+    # Sign-in (OIDC, DECISIONS.md D27). Tokens come from Keycloak in docker compose, the dev identity
+    # provider without Docker (backend/devidp), or the customer's Okta / Entra ID. The issuer is the
+    # browser-facing URL the tokens name; the JWKS URL may differ when the API reaches the provider over
+    # another network (compose sets it).
+    oidc_issuer: str = "http://localhost:8302/realms/opsgraph"
+    oidc_jwks_url: str = ""
+    oidc_audience: str = "opsgraph-api"
+
     # Ingestion knobs
     usaspending_initial_days: int = 7  # first run looks back this many days
     usaspending_max_pages: int = 30  # 100 awards/page -> 3,000 awards per run max

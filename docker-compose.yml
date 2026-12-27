@@ -1,4 +1,6 @@
-# docker compose up --build      -> Postgres :5502, API :8102, web :3102
+# docker compose up --build      -> Postgres :5502, API :8102, web :3102, Keycloak :8302
+# Sign in on http://localhost:3102 with a demo user from deploy/keycloak/realm-opsgraph.json
+# (password <name>-dev-pw): ana (analyst), devon (data engineer), adam (admin).
 # Then load data:  click "Run pipeline" on http://localhost:3102/pipelines
 #            or:   docker compose exec api python -m opsgraph.cli run
 services:
@@ -15,6 +17,26 @@ services:
       interval: 3s
       retries: 20
 
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    # Tokens name the browser-facing URL as issuer; the API fetches the keys over the compose
+    # network (hostname-backchannel-dynamic).
+    command: ["start-dev", "--import-realm", "--http-port=8080", "--hostname=http://localhost:8302",
+              "--hostname-backchannel-dynamic=true"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: kc-admin-dev-pw   # local-only demo credential for the Keycloak console
+      KC_HEALTH_ENABLED: "true"
+      # Cap the JVM: by default it takes 70% of the container's memory.
+      JAVA_OPTS_KC_HEAP: "-Xms128m -Xmx512m"
+    mem_limit: 1g
+    ports: ["127.0.0.1:8302:8080"]
+    volumes: ["./deploy/keycloak:/opt/keycloak/data/import:ro"]
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.0\\r\\n\\r\\n' >&3 && grep -q UP <&3"]
+      interval: 10s
+      retries: 30
+
   api:
     build: {context: ., dockerfile: backend/Dockerfile}
     environment:
@@ -25,9 +47,13 @@ services:
       SAM_API_KEY: ${SAM_API_KEY:-}
       OPENCORPORATES_API_TOKEN: ${OPENCORPORATES_API_TOKEN:-}
       EVAL_RESULTS_DIR: /app/evals/results
-    ports: ["127.0.0.1:8102:8102"]   # no auth: keep it on this machine
+      OIDC_ISSUER: http://localhost:8302/realms/opsgraph
+      OIDC_JWKS_URL: http://keycloak:8080/realms/opsgraph/protocol/openid-connect/certs
+      OIDC_AUDIENCE: opsgraph-api
+    ports: ["127.0.0.1:8102:8102"]   # every endpoint but /api/health needs a signed-in user
     depends_on:
       db: {condition: service_healthy}
+      keycloak: {condition: service_healthy}
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8102/api/health', timeout=3)"]
       interval: 5s
@@ -36,7 +62,9 @@ services:
   web:
     build:
       context: web
-      args: {API_URL: "http://api:8102"}
+      args:  # /api/* is proxied to the API; the browser talks to Keycloak directly
+        API_URL: "http://api:8102"
+        NEXT_PUBLIC_OIDC_ISSUER: "http://localhost:8302/realms/opsgraph"
     ports: ["127.0.0.1:3102:3102"]
     depends_on:
       api: {condition: service_healthy}

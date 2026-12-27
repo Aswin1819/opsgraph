@@ -37,6 +37,16 @@ CREATE TABLE IF NOT EXISTS ops.sync_state (
     last_run_id     BIGINT REFERENCES ops.pipeline_run(run_id)
 );
 
+-- Who did what through the API (ask, screen, run pipelines), from the signed-in user's token.
+CREATE TABLE IF NOT EXISTS ops.audit_event (
+    event_id  BIGSERIAL PRIMARY KEY,
+    at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+    actor     TEXT NOT NULL,
+    roles     TEXT[] NOT NULL DEFAULT '{}',
+    action    TEXT NOT NULL,
+    detail    JSONB
+);
+
 CREATE TABLE IF NOT EXISTS ops.dq_result (
     dq_id      BIGSERIAL PRIMARY KEY,
     run_id     BIGINT REFERENCES ops.pipeline_run(run_id),
@@ -116,6 +126,34 @@ CREATE TABLE IF NOT EXISTS core.source_entity (
 );
 CREATE INDEX IF NOT EXISTS source_entity_uei_idx ON core.source_entity (uei);
 CREATE INDEX IF NOT EXISTS source_entity_supplier_idx ON core.source_entity (supplier_id);
+
+-- Every supplier ID ever handed out, and where an old one points now (DECISIONS.md D28).
+-- core.supplier is rebuilt on each ER run; this table is not. An ID is never reused, so a saved
+-- link (/suppliers/123) either opens the same company or says where it went.
+CREATE TABLE IF NOT EXISTS core.supplier_registry (
+    supplier_id     INT PRIMARY KEY,
+    status          TEXT NOT NULL DEFAULT 'active',   -- active | merged | split | retired
+    redirect_to     INT,                              -- merged/split: the supplier that holds most of its records
+    canonical_name  TEXT,                             -- the name when last active
+    first_seen_at   TIMESTAMPTZ NOT NULL DEFAULT now(),
+    last_seen_at    TIMESTAMPTZ NOT NULL DEFAULT now(),
+    changed_at      TIMESTAMPTZ
+);
+
+-- What happened to supplier IDs between ER runs, one row per change.
+--   merged_into  supplier_id's records all joined other_id; supplier_id is retired
+--   split_into   supplier_id's records went to several suppliers, other_id is one of them
+--   split_from   supplier_id (kept or new) received records that used to be other_id
+--   retired      supplier_id's records are gone from every source
+CREATE TABLE IF NOT EXISTS core.supplier_lineage (
+    event_id     BIGSERIAL PRIMARY KEY,
+    at           TIMESTAMPTZ NOT NULL DEFAULT now(),
+    event        TEXT NOT NULL,
+    supplier_id  INT NOT NULL,
+    other_id     INT,
+    n_records    INT
+);
+CREATE INDEX IF NOT EXISTS supplier_lineage_ids_idx ON core.supplier_lineage (supplier_id, other_id);
 
 CREATE TABLE IF NOT EXISTS core.award (
     award_key          TEXT PRIMARY KEY,          -- USAspending generated_internal_id

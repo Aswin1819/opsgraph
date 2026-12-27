@@ -1,0 +1,14 @@
+sequenceDiagram
+  participant B as Browser (OpsGraph web)
+  participant K as Keycloak
+  participant A as OpsGraph API
+  B->>B: make a random secret, keep it in this tab
+  B->>K: sign in, sending only a hash of the secret
+  K->>K: user types name and password
+  K-->>B: one-time code
+  B->>K: code plus the secret itself
+  K-->>B: access token (signed, 15 min, holds the roles)
+  B->>A: request with the token
+  A->>K: fetch the public signing keys (cached)
+  A->>A: check signature, issuer, audience, expiry, then the role
+  A-->>B: data, or 401 (not signed in) or 403 (role not allowed)

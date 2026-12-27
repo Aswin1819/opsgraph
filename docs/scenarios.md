@@ -169,5 +169,6 @@ supplier *is* that list entry. Supplier IDs are now the cluster's oldest source 
 - **Scenarios:** 7, all passing after fixes.
 - **Real Claude calls:** 12 (9 scenario questions, 2 re-checks after the prompt fix, 1 through the web UI).
 - **Edge cases:** 37 listed in [edge-cases.md](edge-cases.md): 15 already OK, 19 fixed, 2 OK but improved,
-  1 deferred, plus 4 deferred items.
+  1 deferred, plus 4 deferred items. A second pass on 27 Dec built the deferred items (sign-in, IDs that survive
+  merges and splits, narrowing a screen): 49 cases, none deferred.
 - **Tests:** 93 → 113, all passing.

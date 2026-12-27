@@ -413,7 +413,8 @@ dangerous SQL, so the guard has to stop it.
 ## 5.8 API and web app
 
 `api.py` is thin. Most endpoints read the `analytics` views with plain SQL. Only `/api/ask` runs model-written SQL,
-and only through the NL-to-SQL service.
+and only through the NL-to-SQL service. Every endpoint but `/api/health` checks the caller's access token
+(`auth.py`); the sign-in flow is in chapter 9.
 
 The Next.js app proxies `/api/*` to the backend, so the browser talks to one origin. (The API also allows CORS from :3102, as a fallback for local dev.) It
 has six pages:
@@ -444,7 +445,7 @@ The full scoring is in `DECISIONS.md`. The short version:
 | Incremental sync | a different change signal per source | more code than one generic method |
 | DQ failures | block only on a missing required field | other problems load and raise an alert |
 | ER ground truth | OpenSanctions links + UEI equality + a hand-reviewed set | the labels are not fully independent of name matching |
-| ER rebuild | full rebuild each run; ID = the cluster's oldest record | an ID changes only if that record is split out |
+| ER rebuild | full rebuild each run; a registry keeps the IDs | old IDs redirect after merges and splits (D28) |
 | ER scope | cross-source pairs only, UEI is a hard rule | relies on each source being clean inside |
 | ER threshold | 90 to match, 80–90 to review | precision over recall |
 | NL safety | four layers, views only | the model cannot see raw tables |
@@ -456,6 +457,8 @@ The full scoring is in `DECISIONS.md`. The short version:
 | ER false merges | −10 when the distinctive words differ | a strong pair goes to review instead of merging (D25) |
 | Expensive questions | stop and explain; no repair | the user narrows the question themselves (D24) |
 | Freshness | stale after 8 days or a failed run; "new" = first seen in 7 days | "new" is our date, not the publisher's (D26) |
+| Sign-in | OIDC (Keycloak), every page signed in | one more container; one click for the demo (D27) |
+| Generic names in Screen | keep the 5,000 cap; narrow by country/UEI/CAGE | the user adds a field; never "clear" after a partial check (D29) |
 
 # 7. How to run, test and evaluate it
 
@@ -500,7 +503,7 @@ A root `.dockerignore` keeps the local database, virtualenv and `node_modules` o
 
 ## Test
 
-`pytest` in `backend/` runs 113 tests in about a minute. They start their own throwaway Postgres. HTTP calls are
+`pytest` in `backend/` runs 136 tests in a few minutes. They start their own throwaway Postgres. HTTP calls are
 replaced with small recorded samples of the real sources, so no network is used. The tests cover:
 
 - **Retries:** Retry-After, backoff, giving up, timeouts, no retry on 4xx.
@@ -513,6 +516,8 @@ replaced with small recorded samples of the real sources, so no network is used.
   (the CLI is replaced by a fake, so no login is used).
 - **API:** every endpoint.
 - **Real-world edge cases** (`test_scenario_edge_cases.py`, 20 tests): one per fix from chapter 9.
+- **Sign-in, IDs and screening** (`test_deferred_edge_cases.py`, 23 tests): bad tokens, roles, the audit log, merges
+  and splits, the screening cap, CAGE codes and the SAM key.
 
 ## Evaluate
 
@@ -792,7 +797,8 @@ violation: the exclusion type and when the order was placed both matter. A flag 
 
 ## The edge cases, in plain English
 
-37 cases were checked. 15 were already fine, 19 were fixed with a test each, 2 were fine but improved, and 1 is deferred.
+37 cases were checked on 26 Dec. 15 were already fine, 19 were fixed with a test each, 2 were fine but improved, and 1
+was deferred. The next section closes it, with twelve more.
 
 | What can go wrong | What OpsGraph does now |
 |---|---|
@@ -825,7 +831,78 @@ violation: the exclusion type and when the order was placed both matter. A flag 
 | The right answer is "none" | Shown as "No rows matched: none do, as of …" |
 | Two answer columns with the same name | Both shown |
 | Why is this flagged? | One sentence of evidence per flag, plus awards after the listing date |
-| *Deferred:* the supplier's oldest record is later split out | Its ID changes; fixing it needs an ID history table |
+| The supplier's oldest record is later split out | The saved link still opens the right company (next section) |
+
+## Second pass: sign-in, IDs that never change meaning, narrower screens
+
+The first pass deferred the cases that needed a real sign-in service or real-world identifiers. They are built now.
+
+**Sign-in.** Every page and API call needs a signed-in user, except the health check. The identity provider is
+Keycloak in Docker (at a customer: their Okta or Entra ID). OpsGraph never sees a password.
+
+```mermaid
+sequenceDiagram
+  participant B as Browser (OpsGraph web)
+  participant K as Keycloak
+  participant A as OpsGraph API
+  B->>B: make a random secret, keep it in this tab
+  B->>K: sign in, sending only a hash of the secret
+  K->>K: user types name and password
+  K-->>B: one-time code
+  B->>K: code plus the secret itself
+  K-->>B: access token (signed, 15 min, holds the roles)
+  B->>A: request with the token
+  A->>K: fetch the public signing keys (cached)
+  A->>A: check signature, issuer, audience, expiry, then the role
+  A-->>B: data, or 401 (not signed in) or 403 (role not allowed)
+```
+
+The hash-then-secret step is PKCE: someone who steals the one-time code cannot use it without the secret, which never
+left the tab. The user and roles come only from the token. Roles: **analyst** (ask, screen), **data engineer** (run the
+pipelines), **admin** (all). Asking, screening and running are logged under the user's name. Tests sign their own
+tokens with a throwaway key, so they need no Docker.
+
+**Supplier IDs.** Entity resolution still rebuilds the clusters every run, but a registry remembers every ID.
+
+```mermaid
+flowchart LR
+  subgraph Run1["Run 1"]
+    S1["#101: records A, B, C"]
+  end
+  subgraph Run2["Run 2: A gets a different UEI"]
+    S2["#101: records B, C<br/>(kept: most records)"]
+    N2["#20245: record A<br/>(new number)"]
+  end
+  subgraph Run3["Run 3: the UEI is corrected"]
+    S3["#101: records A, B, C"]
+    R3["#20245 retired:<br/>redirects to #101"]
+  end
+  S1 --> S2
+  S1 -- "split" --> N2
+  S2 --> S3
+  N2 -- "merged" --> R3
+  R3 -. "old link" .-> S3
+```
+
+A cluster keeps the old ID that holds most of its records. A retired ID is never reused, and its saved link opens the
+supplier that holds its records now, with a notice saying what happened. On the real data the first run with the
+registry changed no IDs.
+
+**Screening generic names.** Screen still compares at most 5,000 list records. A **country** narrows the comparison,
+and a **CAGE code** (343 SAM exclusion records list one) is an exact match like a UEI. If the cap is hit and nothing
+matched, the answer is "incomplete", never "clear". With the user's own SAM.gov key, Screen also checks the vendor's
+registration; without it, it says "registration status not checked" and carries on.
+
+| What can go wrong | What OpsGraph does now |
+|---|---|
+| Someone calls the API without signing in | 401 on everything except the health check |
+| A forged, expired or wrong-audience token | 401 |
+| A data engineer tries to ask a question | 403, naming the role that is needed |
+| The browser claims to be someone else | Ignored: only the token counts, and the log shows the real user |
+| A plain-English question tries to read the audit log | Refused: the reader role cannot see it |
+| A later run splits or merges a supplier | Old links still open the right company, with a notice |
+| A very generic name hits the 5,000-record cap | "Incomplete", plus which field (country, UEI, CAGE) to add |
+| No SAM.gov key | "Registration status not checked"; screening still works |
 
 # 10. What is stubbed, and why
 
@@ -833,12 +910,13 @@ violation: the exclusion type and when the order was placed both matter. A flag 
 |---|---|---|
 | Claude for NL-to-SQL | measured locally: 27/27 answers, 8/8 refusals | runs on the Claude Code login; CI uses the baseline (no login, no API key by design) |
 | Claude for the ER tie-break | wired, off by default, unmeasured | the rules already reach 95% precision; tie-break calls would add cost and break repeatability |
-| SAM Entity API adapter | built, off | needs an api.data.gov key; the fixture is hand-built from the docs |
+| SAM Entity API adapter and Screen's registration check | built, off | need the user's own SAM.gov key; tested with stubbed answers |
+| Sign-in | built: Keycloak in Docker, a dev provider without it | demo users are fake; a customer connects their own Okta or Entra ID |
 | OpenCorporates adapter | built, off | needs an API token; the fixture is hand-built from the docs |
 | Docker Compose | tested end to end | build, health checks, full ingestion and ER, API and web checks |
 | CI workflow | written, YAML-checked, pushed | its first GitHub run has not been checked from here |
 | Excluded individuals (~89k) | out of scope | a different matching problem, with more privacy weight |
-| Stable supplier IDs | built | a supplier's ID is its oldest source record's ID; it changes only if that record is split out |
+| Stable supplier IDs | built | a registry keeps every ID; merged and split IDs redirect |
 | USAspending history | recent slice only (11,681 awards so far) | each run reads a 3,000-award budget and continues next time |
 
 # 11. Talking about it in an FDE interview
@@ -876,11 +954,11 @@ The USAspending page cap. A multi-day window never advanced on a busy day. I swi
 page) cursor and a one-page overlap. Second: the *Titan* / *TRIMAN* false flag.
 
 **"What would you build next for this customer?"**
-Stable supplier IDs. Alerts when a company we already pay is newly listed. An ownership graph from SAM hierarchy or
+Alerts when a company we already pay is newly listed. An ownership graph from SAM hierarchy or
 OpenCorporates. Analyst decisions in the review queue feeding back into the labels.
 
 **"What did you cut, and why?"**
-Individuals, case management, user accounts and full history. The pilot question is whether vendor checks get faster
+Individuals, case management and full history. The pilot question is whether vendor checks get faster
 without false accusations. None of those cuts block that.
 
 # 12. Exercises: learn by doing

@@ -60,17 +60,33 @@ Status: **OK** = already handled · **Fixed** = changed in this pass · **Deferr
 | ID | Case | Expected | Actual (before) | Status / fix |
 |---|---|---|---|---|
 | E-35 | Auditor: why is this supplier flagged? | One sentence: list, record, date, how it was linked | Facts spread over three tables | **Fixed**: "Why this supplier is flagged"; `test_every_flag_is_explained_with_its_evidence` |
-| E-36 | The oldest record of a supplier is split out by a later ER run | Link still valid | The ID changes (rare; documented in D23) | **Deferred**: needs a persistent ID mapping table |
+| E-36 | The oldest record of a supplier is split out by a later ER run | Link still valid | The ID changes (rare; documented in D23) | **Fixed (27 Dec)**: ID registry with merge/split history (D28); `test_saved_link_survives_a_split_and_a_merge` |
 | E-37 | An award started after the listing date (VC Displays: $1,426.80 on 2026-09-24, listed 2026-09-23) | Called out | Visible only by comparing two tables by eye | **Fixed**: added to the explanation; `test_explanation_calls_out_awards_after_the_listing_date` |
 
-## Deferred, and why
+## Second pass (27 Dec): the deferred items
 
-- **E-36 stable IDs in every case:** needs a mapping table with merge/split history. The current rule covers re-runs and
-  new matches.
-- **Screening is only as wide as the lists:** without the user's SAM API key, Screen can't check SAM *registrations*
-  (inactive or expired). That needs the user.
-- **Auth on `/api/ask`, `/api/pipelines/run` and `/api/screen`:** the first production gap (D20).
+These were deferred because they needed a real sign-in service or real-world identifiers. All are now built and
+tested; tests are in `backend/tests/test_deferred_edge_cases.py`.
+
+| ID | Case | Expected | Actual (before) | Status / fix |
+|---|---|---|---|---|
+| E-38 | Someone calls the API with no sign-in | 401 on every endpoint except the health check | Every endpoint answered anyone (D20) | **Fixed**: OIDC access tokens (D27); `test_every_endpoint_but_health_needs_a_token` |
+| E-39 | A data engineer asks a question; an analyst runs the pipelines | 403 with the role that is needed | No roles | **Fixed**: analyst / data_engineer / admin; `test_roles_decide_who_can_ask_screen_and_run` |
+| E-40 | Forged, expired, wrong-audience, wrong-issuer, `alg: none` or HS256 token | 401 | No tokens | **Fixed**: RS256 against the provider's keys only; `test_bad_tokens_are_refused` |
+| E-41 | A valid account with no OpsGraph role | Clear 403, no data | n/a | **Fixed**; `test_account_without_an_opsgraph_role_is_refused` |
+| E-42 | A browser sends `X-User: admin` next to an analyst's token | Ignored; the token decides; the action is logged under the real user | n/a | **Fixed**: `ops.audit_event`; `test_identity_comes_from_the_token_and_is_audited` |
+| E-43 | A plain-English question tries to read the audit log | Refused by the database | n/a | **Fixed**: the reader role cannot see `ops`; `test_reader_role_cannot_read_the_audit_log` |
+| E-44 | A later ER run splits a supplier's records | The saved link opens the part with most records; the page says what moved | ID could change (E-36) | **Fixed** (D28); `test_assign_ids_split_keeps_the_id_with_the_bigger_part` |
+| E-45 | Two suppliers merge; a saved link to the retired ID | Redirect, with "You opened an old link" | 404 | **Fixed**: chains followed, loops stopped; `test_redirects_follow_a_chain_and_stop_on_a_loop` |
+| E-46 | A retired ID turns up again for a new cluster | Never reused | n/a | **Fixed**; `test_assign_ids_merge_retires_one_id_and_never_reuses_it` |
+| E-47 | A very generic name shares words with more than 5,000 list records | "Incomplete", never "clear"; says which fields narrow it | "Clear" was possible after a partial check | **Fixed**: country narrowing + "incomplete" (D29); `test_generic_name_over_the_cap_is_incomplete_and_country_narrows_it` |
+| E-48 | The vendor gives a CAGE code; the list record has a different name | Certain match | CAGE ignored | **Fixed**: exact CAGE match; `test_cage_code_finds_the_listed_record_even_under_another_name` |
+| E-49 | No SAM API key (the user's own) | "Registration status not checked"; screening still works | Not shown | **Fixed**: optional live check with `SAM_API_KEY`; `test_registration_status_is_not_checked_without_a_key`, `test_registration_status_with_a_key` |
+
+## Still out of scope, and why
+
+- **SAM registrations with a real key:** the code is built and tested with a stubbed SAM.gov answer, but no key is
+  included. The user adds their own `SAM_API_KEY`; until then Screen says "registration status not checked".
 - **OFAC individuals, vessels and aircraft:** out of scope by design (entities only).
-- **Very generic names:** Screen compares at most 5,000 list records and says so; adding the country or UEI narrows it.
 
-**Totals:** 37 cases. 15 already OK, 19 fixed, 2 OK but improved (E-02, E-13), 1 deferred, plus 4 deferred items with no case number.
+**Totals:** 49 cases. 15 already OK, 32 fixed (19 on 26 Dec, 13 on 27 Dec including E-36), 2 OK but improved (E-02, E-13), none deferred. Out of scope: SAM registrations without the user's key, OFAC individuals.

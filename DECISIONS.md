@@ -163,6 +163,7 @@ The API has no authentication (it's a single-analyst demo). Compose therefore pu
 only (the Postgres image's user is a superuser), the API image runs as a non-root user, `/api/ask` runs at most two
 questions at once (429 otherwise), and the Anthropic client has a 60 s timeout. A shared deployment would need auth
 on `/api/ask` and `/api/pipelines/run` first; that is listed as the first production gap.
+*Update (D27): sign-in is now built. Every endpoint except `/api/health` needs an OIDC access token.*
 
 ## D21. Design-plugin audit: keep the shared system, adopt its rules
 The UI was audited with the `ui-ux-pro-max` skills (UX rules, `design-system`, `ui-styling`).
@@ -210,6 +211,7 @@ company. An auditor saving evidence is exactly that case.
 | ID from a hash of the UEI or best key | stable | most list records have no UEI; a hash ID is long and ugly in URLs | 3/5 |
 | **ID = the cluster's oldest source record ID** | source record IDs never change and new records get higher ones, so the ID survives re-runs and new matches; a 3-line change | changes only if that oldest record is split out of the cluster | **5/5** |
 | A persistent supplier mapping table | survives every case | needs merge/split bookkeeping; too much for now | 3/5 |
+*Update (D28): the mapping table is now built on top of this rule, for the cases it did not cover.*
 
 ## D24. Expensive questions: explain the limit, don't ask the model to repair it
 A question like "every award joined with every supplier" hits the 5 s statement timeout (or the temp-file limit).
@@ -253,3 +255,73 @@ precision 0.954 → 0.955 and recall 0.989 → 0.990; review queue 5,077 → 1,9
 |---|---|---|---|
 | Publisher's `listed_on` | the legal date | empty for many entries; can be months before we saw it | 2/5 |
 | **OpsGraph's first-seen time, after the first load** | always present; answers "what changed since last week?" | it is our date, not the publisher's (both are shown) | **5/5** |
+
+## D27. Sign-in: OIDC with Keycloak, roles from the token, and no public pages
+The API had no authentication (D20). Asking a question costs model calls, screening shows which vendors a customer is
+considering, and running the pipelines loads data, so these needed a known, allowed user before OpsGraph could be
+shared.
+
+**How:** the same pattern as ClaimPilot and InvoiceFlow+. Keycloak 26 runs in docker compose and imports
+`deploy/keycloak/realm-opsgraph.json` (fake demo users, passwords `<name>-dev-pw`). The web app signs in with
+Authorization Code + PKCE (a browser cannot keep a client secret). The API checks each access token: the signature
+against the provider's published keys (JWKS), the issuer, the audience `opsgraph-api` and the expiry. The user and
+their roles come only from the token, and there is no setting that turns the check off. Tests sign their own tokens
+with a throwaway key, so `pytest` needs no Docker. `backend/devidp` is a small Keycloak-compatible provider for
+machines without Docker; it is for local development only.
+
+| Option | Pros | Cons | Score |
+|---|---|---|---|
+| API key in a header | 10 lines | shared secret, no person behind an action, no roles | 1/5 |
+| Basic auth or the app's own user table | simple | OpsGraph would store passwords; customers use their own identity provider | 2/5 |
+| **OIDC (Keycloak locally; Okta or Entra ID at a customer)** | standard; no passwords in OpsGraph; roles and sign-out come from the customer's directory | one more container (capped at 1 GB) | **5/5** |
+
+**Roles** (an account may hold several; it gets the union): `analyst` browses, asks and screens; `data_engineer`
+browses and runs the pipelines; `admin` does everything. Asks, screens and pipeline runs are written to
+`ops.audit_event` under the user's name from the token. The NL reader role cannot read that table.
+
+**Should the read-only pages stay public?**
+
+| Option | Pros | Cons | Score |
+|---|---|---|---|
+| Browse pages public, actions signed in | easy demo; today's data is all public | a customer's deployment shows *which* suppliers they pay and the analysts' review queue; pipeline pages show internal errors; two rules to explain | 2/5 |
+| **Everything signed in (except the health check)** | one rule; ready for customer data; every view has a person behind it | one sign-in click for the demo | **5/5** |
+| Signed in, plus a separate public read-only demo mode | both | a switch that turns security off is exactly what reviewers flag | 1/5 |
+
+## D28. Supplier IDs that survive merges and splits
+D23 made IDs stable across re-runs, except when a later run splits out a supplier's oldest record. Now
+`core.supplier_registry` keeps every supplier ID ever handed out, and `core.supplier_lineage` records each merge and
+split. ER still rebuilds the clusters from scratch (simple and always consistent); only the ID assignment remembers.
+
+**Rule** (`assign_ids`, a pure function with unit tests):
+1. A cluster keeps the old ID that holds the most of its records (ties: the lower ID). Each old ID goes to one cluster.
+2. A cluster with no old ID gets its oldest record's ID if that number was never used, otherwise the next free number.
+3. An old ID that no cluster kept is **retired, never reused**. If all its records went to one supplier it is
+   `merged` and redirects there. If they went to several, it is `split` and redirects to the one with the most records.
+4. A saved link to a retired ID opens the supplier it redirects to, with a "You opened an old link" notice. Chains
+   (A merged into B, B into C) are followed; a loop stops after 20 hops and says so.
+
+| Option | Pros | Cons | Score |
+|---|---|---|---|
+| Keep D23 only | nothing to do | a rare split still sends a saved audit link to the wrong page | 2/5 |
+| Incremental ER that edits clusters in place | IDs never move | much harder to keep correct; a full rebuild is what keeps ER consistent | 2/5 |
+| **Full rebuild + a registry with merge/split history** | links always open the right company or say where it went; history is shown on the page | two tables and a 60-line function | **5/5** |
+
+On the real data (20,243 suppliers) the first run with the registry changed no supplier's ID; it only seeded the registry.
+
+## D29. Screening very generic names, and SAM registrations
+**Generic names:** Screen still compares at most 5,000 list records (it must answer in about a second). Narrowing is
+now in the API and the page: a **country** limits the comparison to list records in that country or with no country
+(so nothing is ruled out just because a record has no country), and a **CAGE code**, like a UEI, is an exact identifier
+match against the identifiers SAM exclusion records publish (343 of the 16,293 organisations carry one). If a name shares words with more
+than 5,000 records and nothing matched, the verdict is **"incomplete"**, never "clear", and the message names the
+narrowing fields not yet used. On the real lists the most generic names tried stay under the cap (for example
+"Trading Company": 1,140 records; with country Iran, 44).
+
+| Option | Pros | Cons | Score |
+|---|---|---|---|
+| Raise the cap | fewer warnings | slower, and still a cap | 2/5 |
+| **Keep the cap; narrow by country/UEI/CAGE; "incomplete" instead of "clear"** | fast; never claims clear when it did not look everywhere | the user must add a field | **5/5** |
+
+**SAM registrations:** checking whether a vendor's SAM.gov registration is active needs the user's own SAM.gov API key
+(`SAM_API_KEY`). With the key and a UEI, Screen looks the registration up live. Without it, the result says
+"Registration status not checked" and screening carries on. No key is included or requested here.

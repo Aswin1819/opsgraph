@@ -1,0 +1,17 @@
+flowchart LR
+  subgraph Run1["Run 1"]
+    S1["#101: records A, B, C"]
+  end
+  subgraph Run2["Run 2: A gets a different UEI"]
+    S2["#101: records B, C<br/>(kept: most records)"]
+    N2["#20245: record A<br/>(new number)"]
+  end
+  subgraph Run3["Run 3: the UEI is corrected"]
+    S3["#101: records A, B, C"]
+    R3["#20245 retired:<br/>redirects to #101"]
+  end
+  S1 --> S2
+  S1 -- "split" --> N2
+  S2 --> S3
+  N2 -- "merged" --> R3
+  R3 -. "old link" .-> S3
